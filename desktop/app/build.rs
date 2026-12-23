@@ -173,6 +173,21 @@ const QML: &[&str] = &[
     "qml/setup/SadBee.qml",
     "qml/setup/SetupButton.qml",
     "qml/setup/SetupWindow.qml",
+    // Hand-Brain fork: integrated QuickWheel, phone popups and taskbar widget.
+    "qml/wheel/PhoneTaskbarWidget.qml",
+    "qml/wheel/QuickWheelWindow.qml",
+    "qml/wheel/TaskbarPage.qml",
+    "qml/wheel/WheelDisc.qml",
+    "qml/wheel/WheelSession.qml",
+    "qml/wheel/WheelSettingsPanel.qml",
+    "qml/wheel/popups/WheelAppsPopup.qml",
+    "qml/wheel/popups/WheelCallsPopup.qml",
+    "qml/wheel/popups/WheelMessagesPopup.qml",
+    "qml/wheel/popups/WheelNotificationsPopup.qml",
+    "qml/wheel/popups/WheelPopupController.qml",
+    "qml/wheel/popups/WheelPopupEmpty.qml",
+    "qml/wheel/popups/WheelPopupSearch.qml",
+    "qml/wheel/popups/WheelPopupWindow.qml",
 ];
 
 /// QML singletons.
@@ -224,6 +239,26 @@ fn fonts_qrc() -> PathBuf {
     }
     qrc.push_str("  </qresource>\n</RCC>\n");
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR")).join("fonts.qrc");
+    write_if_changed(&out, qrc);
+    out
+}
+
+/// The wheel's runtime JavaScript. QML sources are compiled by QmlModule;
+/// plain `.js` libraries it imports at run time are embedded with the same
+/// prefix as the compiled module so `import "WheelCore.js" as WheelCore`
+/// resolves from `qml/wheel/` just like the QML files around it.
+fn wheel_js_qrc() -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("qml/wheel");
+    let files = ["WheelCore.js", "TaskbarModel.js", "ShortcutStore.js", "WheelSettingsStore.js"];
+    let mut qrc = String::from("<RCC>\n  <qresource prefix=\"/qt/qml/app/nectarlink/qml/wheel\">\n");
+    for file in files {
+        let path = dir.join(file);
+        println!("cargo:rerun-if-changed={}", path.display());
+        let path = path.display().to_string().trim_start_matches(r"\\?\").replace('\\', "/");
+        qrc.push_str(&format!("    <file alias=\"{file}\">{path}</file>\n"));
+    }
+    qrc.push_str("  </qresource>\n</RCC>\n");
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR")).join("wheel_js.qrc");
     write_if_changed(&out, qrc);
     out
 }
@@ -787,6 +822,7 @@ fn main() {
             "cpp/video_view.cpp",
         ])
         .qrc(fonts_qrc())
+        .qrc(wheel_js_qrc())
         .qrc(shaders_qrc())
         .files([
             "src/bridge/native.rs",

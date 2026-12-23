@@ -1,0 +1,174 @@
+# 手脑互联 fork：轻量模式、快捷轮盘与手机状态挂件
+
+本分支 `feature/wheel-light-tray` 基于 NectarLink v0.1.7（tag
+`b2ec322`）。实现范围与许可说明见仓库根的 `FORK-NOTES.md`；QuickWheel
+v1.6.0 的 MIT 声明在 `LICENSES/MIT-QuickWheel.txt`。
+
+## 用户可见行为
+
+### 1. 关闭主窗口 = 自动轻量模式
+
+- 主窗口右上角 X、`Ctrl+W`/标准关闭键以及托盘“显示/隐藏主窗口”都会
+  直接卸下主窗口 QML 并保留托盘进程，**不再弹出首次关闭确认框**。
+- `App.qml` 的 `onMainClosed` 先保存主窗口位置，再卸载 `MainWindow`；
+  `AppController.releaseLightUi()` 释放主页摘要、照片、消息、通话等
+  空闲缓存。只有无投屏窗口时，`trayTrimTimer` 才会执行原有的
+  `trimWorkingSet()`（包括系统工作集收缩）。
+- **不改动** `openMirrors`、`Mirror.windows`、`MirrorWindow.qml` 或手机
+  应用窗口状态：不关闭、不最小化、不移动已经在电脑上的手机应用窗口。
+  轻量模式下轮盘及其无根弹窗独立于主窗口工作。
+- 没有托盘的环境（部分 Linux 桌面）仍退出；未配对手机时也仍退出。
+  退出请用托盘菜单。
+
+### 2. 单一托盘入口 + 任务栏手机状态挂件
+
+- 没有新增托盘图标、没有第二套 WPF/.NET 托盘程序。NectarLink 原托盘
+  继续作为唯一应用托盘入口。
+- `qml/wheel/PhoneTaskbarWidget.qml` 是贴靠任务栏的独立顶层无边框窗口
+  （不是 `Shell_NotifyIcon`），绘制手机轮廓、电量填充、充电闪电、低电
+  量红色提示和断开灰色状态；悬停显示手机名、连接方式、电量和充电状态。
+  数据来自 `DeviceList` 的 `name/online/battery/charging/path` 角色。
+- 位置由 `edgeOffset`（默认 236 逻辑像素）与 `taskbarGap`（App.qml
+  中设为 -44）近似定位在任务栏状态区左侧。它不参与任务栏溢出、自动
+  隐藏或系统托盘图标布局，也不会检测全屏应用；`AppController` 目前没有
+  跨平台的全屏状态信号，`suppressed` 可留给后续接入。
+
+### 3. 集成 QuickWheel
+
+默认快捷键：**按住 CapsLock 约 280ms → 滑动鼠标选向 → 松开触发**；
+短按 CapsLock 通过低层钩子重放为正常大小写切换；左键换页；右键或 Esc
+取消。原有 `Ctrl+Alt+Space` 命令面板完全保留，两者是独立入口。
+
+- 原生钩子：`src/win/wheel_hooks.rs`（低层键盘/鼠标钩子、按住在阈值
+  后捕获鼠标并隐藏光标、释放恢复；仅捕获 CapsLock）。钩子把事件发送
+  给 `AppController` 的 `wheel*` 信号，不需要主窗口存在。
+- QML 会话：`qml/wheel/WheelSession.qml` 组装启用页面、累积相对鼠标
+  位移并打开选中的模块。物理像素位移会除以窗口 DPR，与逻辑半径/死区
+  比较，保持高 DPI 下手感一致。
+- 轮盘界面：`qml/wheel/QuickWheelWindow.qml` + `WheelDisc.qml`，主题
+  完全使用 NectarLink 的 `Theme`/`Icons` 令牌与组件；支持弹簧/光晕/
+  一次性波纹；`WheelCore.js` 是 QuickWheel 交互数学的 JS 移植。
+- 页面（默认顺序）：`phone` 手机功能（通知、消息、通话、应用）→
+  `taskbar` 任务栏应用 → `shortcuts` 系统快捷方式（最多 24 项，内置
+  8 项默认值）。设置页“快捷轮盘”可开关、排序内置页面并调整长按阈值、
+  死区、半径、模式和默认高亮手机模块；写入应用数据目录的
+  `wheel-settings.json`，快捷方式列表写入 `wheel-shortcuts.json`。
+- 内置页面目录第一版只含 `phone` / `taskbar` / `shortcuts`，不会按 id
+  加载任意第三方 QML。`phone` 页面锁定为首个启用页面。
+- 任务栏应用：`src/win/taskbar_apps.rs` 使用 Windows UI Automation
+  读取主任务栏按钮（`Appid:`），切换已有窗口或通过 Shell 启动；
+  `TaskbarModel.js` 负责解析、名称清洗与页面模型。
+- 系统快捷方式：`ShortcutStore.js` 移植默认项、校验、裁剪、排序限制
+  与启动桥接；`launchWheelShortcut` 负责 Shell 启动。
+- 桌面端原生入口：`AppController.refreshTaskbarApps/taskbarApps/
+  activateTaskbarApp/launchWheelShortcut/wheelSettings/setWheelSettings/
+  wheelShortcuts/setWheelShortcuts/setWheelHoldMs`。任务栏快照和启动
+  目前是同步调用（切换窗口最多等约 300ms 前台），后续应移到工作线程。
+
+### 4. 无根手机功能弹窗
+
+`qml/wheel/popups/` 中 `WheelPopupController` 是唯一生命周期入口。
+选中手机模块后打开独立 `Qt.Tool + Frameless + StaysOnTop` 顶层窗；
+不需要或不唤醒主窗口，不占任务栏；Esc、失焦、关闭按钮、窗口关闭都会
+销毁弹窗，同一时间只有一个。内容复用现有 `NotificationItem`、
+`CallCard`、`Avatar`、`Segmented`、`LockChip` 等组件及 bridge 模型：
+
+- 通知：私有 `NotificationModel`，不改全局 `NotificationList` 筛选；
+- 消息：复用 `Messages` 单例，关闭时恢复进入前 device/thread；不调用
+  `setOnScreen`；
+- 通话：复用 `PhoneCall`；关闭时恢复之前的 `PhoneCall.device`；
+- 应用：复用 `Mirror.apps*` 与 `Mirror.startApp`，已有窗口标记可见。
+
+注意 Messages/Calls/Mirror.appsDevice 是单例模型，弹窗打开期间主窗口
+对应页会看到同一会话/设备；弹窗不会切换主窗口页面，也不会改已打开的
+手机应用窗口。
+
+## 本次已做验证（结果与边界）
+
+环境：Windows 10.0.26200 主机，无 Qt/CMake/MSVC 完整桌面构建链；
+工作区 `.tools` 中安装了 Node 22.14.0、Rust 1.100.1、PySide6
+6.12.1（仅作 QML 编译器/运行时验证）。
+
+已通过：
+
+- **纯逻辑 Node 测试**（87 项，全部通过）：
+  - `desktop/app/tests/wheel-core.test.cjs`：28 项，覆盖 QuickWheel
+    WheelMath/WheelMotion/WheelPageCycle/JoystickVector/Shortcut 目录等；
+  - `desktop/app/tests/taskbar-shortcuts.test.cjs`：51 项，覆盖任务栏名
+    解析、页面契约、快捷方式默认/上限/校验/增删排序/持久化适配/启动；
+  - `desktop/app/tests/wheel-settings.test.cjs`：8 项，覆盖页面目录归一化、
+    禁用/排序/锁定手机页、数值夹取和序列化。
+  运行：
+  `node --test desktop/app/tests/wheel-core.test.cjs desktop/app/tests/taskbar-shortcuts.test.cjs desktop/app/tests/wheel-settings.test.cjs`
+- **QML 语法检查**（qmllint 6.12.1，带 PySide6 QtQuick 导入）：
+  新增/修改的 `App.qml`、`QuitFlow.qml`、全部 `qml/wheel/` QML 未报语法
+  或解析错误。`SettingsPage.qml` 仅报上游原本就存在的重复 id 警告（基准
+  v0.1.7 同样报），未引入新错。
+- **隔离组件烟雾测试**：用 PySide6 6.12.1（offscreen QtQuick）只加载
+  `QuickWheelWindow` + `WheelDisc` 及其 QML 依赖（用最小 stub 替换
+  Theme 依赖的 Preferences/AppController；不加载 Rust 桥）。已观察到：
+  窗口对象创建；`showWheel` 后选择为 -1；四向指针给出正确扇区；左键
+  分页 `phone→taskbar→shortcuts→phone`；`activateCurrent` 发出
+  `itemActivated("phone","messages")` 并隐藏；`cancel` 隐藏；空选择
+  activate 返回 false。未验证实际视觉、颜色、字体/动画观感。
+- **static checks**：`python scripts/check-qml-files.py` 通过（176 个
+   QML 全部登记）；`python scripts/check-qml-mirroring.py` 退出 0；
+  `rustfmt` 成功解析 `app.rs`、`wheel_hooks.rs` 等改动文件。
+- **Rust 类型检查只完成了一部分**：`taskbar_apps_parse.rs` 由
+  `rustc --emit=metadata` 通过；`taskbar_apps.rs` 用按 windows 0.101
+  调用形状制作的本地 stub 做过 `--emit=metadata` 检查（由子代理执行）。
+  对真实 `windows` crate 的独立 `cargo check` 在本机因缺少 MSVC
+  `link.exe`（编译 proc-macro 构建脚本时即失败）未完成；整个 desktop
+  crate 也因缺 Qt/CMake/MSVC 未构建。`wheel_hooks.rs` 和 `app.rs` 的
+  新增集成代码只做了解析/格式检查，**未过 Rust 类型检查**。
+
+**未做/未验证**（不能当作已完成）：
+
+- 未运行完整 `cargo build -p nectarlink-desktop`：本机缺 Qt 6.12
+  msvc2022_64、MSVC Build Tools、CMake/驱动等，无法生成真实可执行文件；
+  因而没有新的安装包、没有启动真实 fork、没有真机重测。
+- 未在真实 Windows 输入栈验证 CapsLock 钩子（管理员前台窗口下低层钩子
+  不捕获、输入法冲突、多显示器 DPI、热键重入、休眠恢复等）；未验证
+  `taskbar_apps.rs` 的真实 UI Automation 树、前台切换、Shell 启动。
+- 未验证新的任务栏挂件的真实位置/覆盖层级/DPI/多屏/悬停提示；当前
+  `edgeOffset`、`taskbarGap` 是估算值，需按目标任务栏调。
+- 未验证无根弹窗在实际 Windows 上的焦点、失焦关闭、阴影、qrc 加载、
+  单例恢复、消息/应用数据；`WheelSession`/`App.qml` 的 QRC 运行时
+  绑定也未跑过。
+
+## 本轮明确未收敛的设置/功能（建议下一轮）
+
+- 触发键只接通 CapsLock（设置面板只列 CapsLock；QuickWheel 其他按键
+  尚未接钩子）；长按阈值可调且立即生效（80–2000ms）。
+- “跟随鼠标”模式在 `QuickWheelWindow` 中已实现，但 `WheelSession`
+  当前固定 `wheelMode = "screen"`（屏幕居中）；原生捕获起点在释放前
+  会停在原位，尚未把光标逻辑坐标传给 QML。设置中的 mode 值可保存但
+  本轮不生效。
+- 系统快捷方式编辑器 UI（增/改/删/上下移的完整表单）尚未加入设置页；
+  数据层已有增删排序/校验/存储/启动函数和默认 8 项，快捷方式页可显示
+  与启动它们。任务栏应用页不提取真实 Shell 图标，壳使用回退字形。
+- 应用切换保留标题/路径/exe 名匹配，未移植 QuickWheel 的 AUMID 和
+  ProductName/FileDescription 打分；Windows 10 任务栏 UIA 形状未验证。
+- 页面目录只含内置三页，没有“新增页面”的二级模块目录或第三方 QML。
+- 轻量模式没有在真实构建上做内存/CPU 对照测量；未验证打开手机应用
+  窗口时关闭主窗口后的实际占用。
+
+## 构建与复验入口（完整工具链就绪后）
+
+按 `docs/technical/building-and-testing.md` 安装 Qt 6.12
+(`msvc2022_64`)、VS Build Tools、Rust 工具链后：
+
+```powershell
+$env:QMAKE = "C:\Qt\6.12.0\msvc2022_64\bin\qmake.exe"
+$env:PATH = "C:\Qt\6.12.0\msvc2022_64\bin;$env:PATH"
+cargo build -p nectarlink-desktop
+cargo test -p nectarlink-desktop
+python scripts/check-qml-files.py
+python scripts/check-qml-mirroring.py
+node --test desktop/app/tests/wheel-core.test.cjs desktop/app/tests/taskbar-shortcuts.test.cjs desktop/app/tests/wheel-settings.test.cjs
+```
+
+实机验收至少应覆盖：CapsLock 短按/长按、左键翻页、右键/Esc 取消、鼠标
+隐藏恢复；手机功能弹窗无根打开（主窗口处于轻量模式）；任务栏应用切换/启动；
+系统快捷方式启动；关闭主窗口后已打开手机应用窗口保持播放；任务栏手机挂件
+在各 DPI/多屏/全屏下的位置与悬停。

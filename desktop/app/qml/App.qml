@@ -266,14 +266,85 @@ QtObject {
     readonly property bool startMinimized: Qt.application.arguments.indexOf("--minimized") >= 0
         || Qt.application.arguments.indexOf("--send-to") >= 0
 
+    // The phone status glyph lives on the taskbar beside the Windows system
+    // icons. It is a topmost tool window, not a notification-area icon:
+    // NectarLink keeps its single tray icon for the app itself.
+    readonly property int taskbarPhoneRow: {
+        DeviceList.revision
+        DeviceList.count
+        return DeviceList.count > 0
+            ? Math.min(Math.max(0, AppController.currentDevice), DeviceList.count - 1) : -1
+    }
+    function taskbarRole(role, fallback) {
+        DeviceList.revision
+        const row = taskbarPhoneRow
+        if (row < 0 || DeviceList.revision < 0)
+            return fallback
+        const value = DeviceList.roleAt(row, role)
+        return value === undefined || value === null ? fallback : value
+    }
+    readonly property string taskbarPhoneName: String(taskbarRole("name", "") || "")
+    readonly property bool taskbarPhoneOnline: Boolean(taskbarRole("online", false))
+    readonly property int taskbarPhoneBattery: Number(taskbarRole("battery", -1))
+    readonly property bool taskbarPhoneCharging: Boolean(taskbarRole("charging", false))
+    readonly property string taskbarPhonePath: String(taskbarRole("path", "") || "")
+    readonly property Component phoneTaskbarComponent: Component {
+        PhoneTaskbarWidget {}
+    }
+    property var phoneTaskbarWidget: null
+    function syncPhoneTaskbarWidget() {
+        if (app.phoneTaskbarWidget)
+            return
+        const w = app.phoneTaskbarComponent.createObject(app)
+        if (!w) {
+            console.warn("PhoneTaskbarWidget createObject failed:", app.phoneTaskbarComponent.errorString())
+            return
+        }
+        w.deviceName = Qt.binding(() => app.taskbarPhoneName)
+        w.batteryPercent = Qt.binding(() => app.taskbarPhoneBattery)
+        w.charging = Qt.binding(() => app.taskbarPhoneCharging)
+        w.transport = Qt.binding(() => app.taskbarPhonePath)
+        w.lightMode = Qt.binding(() => !AppController.systemDark)
+        w.showWhenDisconnected = false
+        // The overlay sits in the taskbar band, just left of the system status
+        // cluster. Both values are tunable; Windows does not let a foreign
+        // window read the cluster's live bounds without native UI Automation.
+        w.edgeOffset = 236
+        w.taskbarGap = -44
+        w.suppressed = false
+        // Bind visibility last so the glyph appears only when the rest of the
+        // state is already in place.
+        w.connected = Qt.binding(() => app.taskbarPhoneOnline)
+        app.phoneTaskbarWidget = w
+    }
+
+    // The integrated QuickWheel: native hold gesture -> WheelSession ->
+    // QuickWheelWindow and one rootless phone popup. It does not require the
+    // main window, so it also works in the automatic lightweight tray state.
+    readonly property Component wheelSessionComponent: Component {
+        WheelSession {}
+    }
+    property var wheelSession: null
+
     readonly property Timer trayTrimTimer: Timer {
         interval: 350
         onTriggered: {
             if (!app.mainWindow && Object.keys(app.openMirrors).length === 0 && !AppController.shelfOpen && !AppController.mediaFlyoutOpen && !AppController.edgeDropOpen
-                    && !Webcam.windowOpen) {
+                    && !Webcam.windowOpen
+                    && !(app.wheelSession && app.wheelSession.popupController
+                         && app.wheelSession.popupController.opened)) {
                 gc()
                 AppController.trimWorkingSet()
             }
+        }
+    }
+
+    // A rootless phone popup can be open while the main window is closed: do
+    // not trim shared caches under it, and resume the idle trim once it closes.
+    readonly property Connections wheelPopupConnections: Connections {
+        target: app.wheelSession
+        function onPopupClosed(moduleId, reason) {
+            app.trayTrimTimer.restart()
         }
     }
 
@@ -296,7 +367,10 @@ QtObject {
     function toggleMain() {
         const win = mainLoader.active ? mainLoader.item : null
         if (win && win.visible && win.visibility !== Window.Minimized) {
-            if (Preferences.closeToTray && AppController.hasTray())
+            // Fork change (Wheel/Light): the X / tray toggle enters the light
+            // tray state whenever a tray exists; it is no longer conditional
+            // on the old first-close answer.
+            if (AppController.hasTray())
                 win.closeAfterAll()
             else
                 win.showMinimized()
@@ -324,7 +398,7 @@ QtObject {
         if (AppController.isQuitting())
             return
         // Nowhere to keep running (no tray on this Linux desktop).
-        if (!Preferences.closeToTray || !AppController.hasTray()) {
+        if (!AppController.hasTray()) {
             AppController.quitNow()
             return
         }
@@ -335,11 +409,21 @@ QtObject {
             if (mainLoader.item)
                 mainLoader.item.releaseAndTeardown()
             mainLoader.active = false
+            // Release main-window caches even while phone app windows are
+            // still open. Those windows keep their state; only UI caches and
+            // idle page resources are released here. The stronger whole-
+            // process trim stays in trayTrimTimer and runs when no mirror is
+            // open, so active decoding is not disturbed.
+            if (!(app.wheelSession && app.wheelSession.popupController
+                  && app.wheelSession.popupController.opened))
+                AppController.releaseLightUi()
             trayTrimTimer.restart()
         })
     }
 
     Component.onCompleted: {
+        if (!app.wheelSession)
+            app.wheelSession = app.wheelSessionComponent.createObject(app)
         Mirror.windowsChanged.connect(app.syncMirrorWindows)
         Mirror.focusRequested.connect(key => {
             const window = app.openMirrors[key]
@@ -355,6 +439,7 @@ QtObject {
         app.syncCameraWindow()
         app.syncEdgeDropWindow()
         app.syncIslandWindow()
+        app.syncPhoneTaskbarWidget()
         if (!startMinimized) {
             showMain()
         } else {
@@ -403,6 +488,26 @@ QtObject {
         }
         function onEdgeDropOpenChanged() {
             app.syncEdgeDropWindow()
+        }
+        function onWheelTriggered() {
+            if (app.wheelSession)
+                app.wheelSession.trigger()
+        }
+        function onWheelPointerMoved(dx, dy) {
+            if (app.wheelSession)
+                app.wheelSession.pointerMoved(dx, dy)
+        }
+        function onWheelReleased() {
+            if (app.wheelSession)
+                app.wheelSession.release()
+        }
+        function onWheelNextPage() {
+            if (app.wheelSession)
+                app.wheelSession.nextPage()
+        }
+        function onWheelCancelled() {
+            if (app.wheelSession)
+                app.wheelSession.cancel()
         }
     }
 

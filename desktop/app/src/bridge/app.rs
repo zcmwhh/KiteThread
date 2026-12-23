@@ -176,6 +176,9 @@ pub mod qobject {
         #[qproperty(bool, command_palette_open)]
         #[qproperty(QString, command_palette_results)]
         #[qproperty(f64, command_palette_open_ms)]
+        /// Latest taskbar-app snapshot for the wheel, as JSON. Filled by
+        /// refreshTaskbarApps() and read by TaskbarModel.js.
+        #[qproperty(QString, taskbar_apps, cxx_name = "taskbarApps")]
         /// Local storage and retention counts/sizes for Settings → Data & storage, as JSON.
         #[qproperty(QString, data_retention_summary)]
         /// LocalSend LAN sharing state and discovered peers (`[{ id, alias, deviceModel, deviceType, fingerprint, ip, port, protocol }]`).
@@ -688,6 +691,50 @@ pub mod qobject {
         /// Releases idle UI caches and trims the working set when closed to tray.
         #[qinvokable]
         fn trim_working_set(self: &AppController);
+        /// Releases only main-window / idle page caches when entering the
+        /// lightweight tray state. Unlike trimWorkingSet this is safe while
+        /// phone app windows stay open: it does not trim the process working
+        /// set, so active mirror decoding is left alone.
+        #[qinvokable]
+        #[cxx_name = "releaseLightUi"]
+        fn release_light_ui(self: &AppController);
+        /// Re-reads the primary taskbar through UI Automation for the wheel's
+        /// taskbar-apps page and returns the JSON snapshot. Windows only:
+        /// elsewhere the returned snapshot is an empty list with an error.
+        #[qinvokable]
+        fn refresh_taskbar_apps(self: Pin<&mut AppController>) -> QString;
+        /// Switches to an open taskbar app or launches it. Returns a small
+        /// JSON result ({ok,outcome,message,method}); Windows only.
+        #[qinvokable]
+        fn activate_taskbar_app(self: &AppController, app_id: &QString, display_name: &QString) -> QString;
+        /// Starts one of the wheel's user-defined system shortcuts. Windows
+        /// only; elsewhere returns a failed JSON result.
+        #[qinvokable]
+        fn launch_wheel_shortcut(
+            self: &AppController,
+            name: &QString,
+            target: &QString,
+            arguments: &QString,
+        ) -> QString;
+        /// JSON for the fork's wheel settings (page order / enabled modules,
+        /// trigger, thresholds). Missing file -> empty string, which QML
+        /// reads as defaults.
+        #[qinvokable]
+        fn wheel_settings(self: &AppController) -> QString;
+        /// Saves the wheel settings JSON to the app data folder.
+        #[qinvokable]
+        fn set_wheel_settings(self: &AppController, json: &QString);
+        /// JSON for the user's system-shortcut list (ShortcutStore schema).
+        /// Missing file -> empty string, which ShortcutStore parses as the
+        /// eight QuickWheel defaults.
+        #[qinvokable]
+        fn wheel_shortcuts(self: &AppController) -> QString;
+        /// Saves the system-shortcut list JSON to the app data folder.
+        #[qinvokable]
+        fn set_wheel_shortcuts(self: &AppController, json: &QString);
+        /// Sets the hold-to-open threshold (ms) for the native CapsLock hook.
+        #[qinvokable]
+        fn set_wheel_hold_ms(self: &AppController, ms: i32);
 
         /// Recomputes `data_retention_summary` from local stores and disk caches.
         #[qinvokable]
@@ -817,6 +864,25 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "mediaFlyoutHoverLeft"]
         fn media_flyout_hover_left(self: Pin<&mut AppController>);
+        /// QuickWheel (fork): CapsLock was held past the threshold; show the
+        /// wheel. Unlike the command palette this does not open the main
+        /// window, so it also works in the lightweight tray state.
+        #[qsignal]
+        fn wheel_triggered(self: Pin<&mut AppController>);
+        /// QuickWheel pointer delta while the wheel is showing. The native
+        /// hook keeps the physical cursor parked; QML integrates the deltas.
+        #[qsignal]
+        fn wheel_pointer_moved(self: Pin<&mut AppController>, dx: i32, dy: i32);
+        /// CapsLock was released after the wheel opened: activate the
+        /// current selection.
+        #[qsignal]
+        fn wheel_released(self: Pin<&mut AppController>);
+        /// Left click while the wheel is open: show the next page.
+        #[qsignal]
+        fn wheel_next_page(self: Pin<&mut AppController>);
+        /// Right click or Esc: cancel the wheel without activating.
+        #[qsignal]
+        fn wheel_cancelled(self: Pin<&mut AppController>);
     }
 
     impl cxx_qt::Threading for AppController {}
@@ -892,6 +958,7 @@ pub struct AppControllerRust {
     command_palette_open: bool,
     command_palette_results: QString,
     command_palette_open_ms: f64,
+    taskbar_apps: QString,
     data_retention_summary: QString,
     retention_refresh: RetentionRefresh,
     relay_probes: QString,
@@ -1600,6 +1667,10 @@ impl cxx_qt::Initialize for qobject::AppController {
         };
         #[cfg(any(windows, target_os = "linux"))]
         super::subscribe(qt.clone(), Changes::MEDIA | Changes::DEVICES, Self::refresh_media_tray);
+        // The tray callback below moves `qt`; keep a clone for the fork's
+        // wheel hook before that happens.
+        #[cfg(windows)]
+        let wheel_qt = qt.clone();
         match tray::Tray::create("NectarLink", labels, move |event| on_tray_event(&qt, event)) {
             Ok(tray) => {
                 tray.set_notifications_paused(crate::notifications::paused());
@@ -1609,6 +1680,23 @@ impl cxx_qt::Initialize for qobject::AppController {
         }
         #[cfg(any(windows, target_os = "linux"))]
         self.refresh_media_tray();
+        #[cfg(windows)]
+        {
+            // QuickWheel's hold-to-open gesture: the native hook reports
+            // wheel events from its own thread; hand them to the UI thread so
+            // the QML overlay can select and launch without opening the main
+            // window (important in lightweight mode).
+            crate::platform::wheel_hooks::start(move |event| {
+                use crate::platform::wheel_hooks::WheelEvent;
+                let _ = wheel_qt.queue(move |object| match event {
+                    WheelEvent::Triggered => object.wheel_triggered(),
+                    WheelEvent::PointerMoved(dx, dy) => object.wheel_pointer_moved(dx, dy),
+                    WheelEvent::Released => object.wheel_released(),
+                    WheelEvent::NextPage => object.wheel_next_page(),
+                    WheelEvent::Cancelled => object.wheel_cancelled(),
+                });
+            });
+        }
     }
 }
 
@@ -3475,6 +3563,115 @@ impl qobject::AppController {
         crate::messages::release_idle_resources();
         crate::calls::release_idle_resources();
         super::native::ffi::trim_memory_caches();
+    }
+
+    pub fn release_light_ui(&self) {
+        release_home_summary();
+        crate::webcam::release_idle_resources();
+        crate::photos::release_idle_resources();
+        crate::messages::release_idle_resources();
+        crate::calls::release_idle_resources();
+    }
+
+    pub fn refresh_taskbar_apps(mut self: Pin<&mut Self>) -> QString {
+        #[cfg(windows)]
+        {
+            let json = crate::platform::taskbar_apps::snapshot_json();
+            self.as_mut().set_taskbar_apps(QString::from(&json));
+            QString::from(&json)
+        }
+        #[cfg(not(windows))]
+        {
+            QString::from(
+                "{\"apps\":[],\"capturedAt\":0,\"fromCache\":false,\"error\":\"The taskbar bridge is Windows-only.\"}",
+            )
+        }
+    }
+
+    pub fn activate_taskbar_app(&self, app_id: &QString, display_name: &QString) -> QString {
+        #[cfg(windows)]
+        {
+            let json = crate::platform::taskbar_apps::activate_json(
+                &String::from(app_id),
+                &String::from(display_name),
+            );
+            QString::from(&json)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (app_id, display_name);
+            QString::from(
+                "{\"ok\":false,\"outcome\":\"failed\",\"message\":\"The taskbar bridge is Windows-only.\",\"method\":\"none\"}",
+            )
+        }
+    }
+
+    pub fn launch_wheel_shortcut(&self, name: &QString, target: &QString, arguments: &QString) -> QString {
+        #[cfg(windows)]
+        {
+            let json = crate::platform::taskbar_apps::launch_shortcut_json(
+                &String::from(name),
+                &String::from(target),
+                &String::from(arguments),
+            );
+            QString::from(&json)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (name, target, arguments);
+            QString::from("{\"ok\":false,\"message\":\"System shortcuts are Windows-only.\"}")
+        }
+    }
+
+    pub fn wheel_settings(&self) -> QString {
+        let path = crate::core_host::host().data_dir.join("wheel-settings.json");
+        QString::from(&std::fs::read_to_string(path).unwrap_or_default())
+    }
+
+    pub fn set_wheel_settings(&self, json: &QString) {
+        let path = crate::core_host::host().data_dir.join("wheel-settings.json");
+        let text = String::from(json);
+        if text.len() > 1_000_000 {
+            tracing::warn!("wheel settings JSON is too large; not saved");
+            return;
+        }
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Err(e) = std::fs::write(&path, text) {
+            tracing::warn!(error = %e, "can't save wheel settings");
+        }
+    }
+
+    pub fn wheel_shortcuts(&self) -> QString {
+        let path = crate::core_host::host().data_dir.join("wheel-shortcuts.json");
+        QString::from(&std::fs::read_to_string(path).unwrap_or_default())
+    }
+
+    pub fn set_wheel_shortcuts(&self, json: &QString) {
+        let path = crate::core_host::host().data_dir.join("wheel-shortcuts.json");
+        let text = String::from(json);
+        if text.len() > 1_000_000 {
+            tracing::warn!("wheel shortcuts JSON is too large; not saved");
+            return;
+        }
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Err(e) = std::fs::write(&path, text) {
+            tracing::warn!(error = %e, "can't save wheel shortcuts");
+        }
+    }
+
+    pub fn set_wheel_hold_ms(&self, ms: i32) {
+        #[cfg(windows)]
+        {
+            crate::platform::wheel_hooks::set_hold_ms(ms.clamp(80, 2000) as u64);
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = ms;
+        }
     }
 
     pub fn refresh_data_retention(mut self: Pin<&mut Self>) {

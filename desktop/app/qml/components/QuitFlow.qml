@@ -72,15 +72,19 @@ QtObject {
     // { os, trayAvailable, paired, closeToTray, closeChoiceMade }:
     // "ask" (the first-close question), "hide" (keep running in the tray or
     // the menu bar) or "quit".
+    //
+    // Fork change (Wheel/Light): closing the main window always enters the
+    // light tray state when a tray exists. The tray's explicit Quit remains
+    // the only way to stop the app; asking on first close contradicts the
+    // one-click "X -> light mode" behaviour. Existing projects that want the
+    // upstream question can restore the previous branch from the tag.
     function closeAction(state) {
         // Nowhere to keep running: an invisible app would be left behind.
         if (!state.trayAvailable)
             return "quit"
-        // A Mac window closes and the app stays in the menu bar, as Macs do:
-        // never asked. Before a phone is paired there's nothing to keep
-        // running for.
-        if (!state.closeChoiceMade && state.os !== "osx")
-            return state.paired ? "ask" : "quit"
-        return state.closeToTray ? "hide" : "quit"
+        // No phone paired: there is nothing to keep running for.
+        if (!state.paired)
+            return "quit"
+        return "hide"
     }
 }

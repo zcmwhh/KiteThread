@@ -1,0 +1,711 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Taskbar apps and system shortcuts: the Windows side of the wheel's
+//! "taskbar apps" page.
+//!
+//! Ported from QuickWheel (MIT, see `LICENSES/MIT-QuickWheel.txt`):
+//! `Services/TaskbarService.cs`, `Services/WindowActivator.cs`,
+//! `Services/ShortcutLauncher.cs` and `Core/TaskbarNameParser.cs`.
+//!
+//! # What is real, and what is deliberately not here
+//!
+//! * [`list`] / [`snapshot_json`] read the **primary** taskbar's buttons with
+//!   Windows UI Automation, exactly like QuickWheel: buttons whose AutomationId
+//!   starts with `Appid:` become apps in pinned + running order. Nothing is
+//!   invented when UIA fails: the snapshot's `apps` is empty and `error`
+//!   explains why. A last-good list is used only after one successful read.
+//! * [`activate`] / [`activate_json`] switch to a matching open window, or
+//!   launch through `explorer.exe shell:AppsFolder\<appid>` (or the path for a
+//!   path-style Appid). Window matching uses QuickWheel's title/exe-stem/score
+//!   idea; it does not yet read a window's AppUserModelID or version-info
+//!   metadata, and it has no Start-menu shortcut index. See "Limits" below.
+//! * [`launch_shortcut`] / [`launch_shortcut_json`] start a configured system
+//!   shortcut's target with its arguments through the normal shell.
+//! * Shortcut **configuration** (defaults, max 24, validation, ordering,
+//!   persistence) lives in `qml/wheel/ShortcutStore.js`; no settings are stored
+//!   here and QuickWheel's autostart/elevation settings are intentionally not
+//!   ported.
+//!
+//! # Lead integration (no bridge file was added on purpose)
+//!
+//! 1. Add `pub mod taskbar_apps;` to `desktop/app/src/win/mod.rs`.
+//! 2. Expose these JSON-returning methods from `AppController` (or a new
+//!    wheel bridge QObject) using the same `QString::from(...)` style as the
+//!    other `src/bridge/*.rs` modules. The exact C++-visible names are yours
+//!    to choose; `TaskbarModel.js` expects this interface on the object passed
+//!    as its `bridge`:
+//!
+//!    ```text
+//!    // property, JSON string: taskbar snapshot
+//!    //   {"apps":[{"appId","rawName","displayName","isPinned","isRunning","windowCount"}],
+//!    //    "capturedAt":<unix ms>,"error":null|"…","fromCache":false}
+//!    refreshTaskbarApps(): QString   // calls taskbar_apps::snapshot_json()
+//!    taskbarApps: QString            // last snapshot returned by refreshTaskbarApps()
+//!    activateTaskbarApp(appId, displayName): QString
+//!        // taskbar_apps::activate_json — run OFF the Qt GUI thread (it waits
+//!        // for the foreground transition and may start a process)
+//!    launchWheelShortcut(name, target, arguments): QString
+//!        // taskbar_apps::launch_shortcut_json — may be called off-thread too
+//!    ```
+//!
+//!    Nothing here depends on cxx-qt; one possible implementation is
+//!    `QString::from(crate::platform::taskbar_apps::snapshot_json().as_str())`.
+//!    If the bridge returns the JSON directly, `TaskbarModel.refresh(bridge)`
+//!    accepts that too; otherwise it reads `bridge.taskbarApps`.
+//! 3. Toast/surface the returned `message` on `outcome == "failed"`. A failed
+//!    switch never launches a second copy.
+//!
+//! # Limits / follow-up (measured, not guessed)
+//!
+//! * UIA reading is Windows 11's `Appid:` shape, as in QuickWheel. Windows 10
+//!   taskbar buttons may expose a different AutomationId; this has not been
+//!   verified on a Windows 10 machine.
+//! * The match score drops QuickWheel's AppUserModelID (+140) and
+//!   ProductName/FileDescription (+65/+30) terms because reading those needs
+//!   more API surface than this offline-checked port can verify. Title strong
+//!   match (+80), process-path match (+130), exe filename (+125) and exe stem
+//!   (+45) are kept. Apps whose window title does not contain their display
+//!   name may launch a new window instead of switching.
+//! * No icon bytes are produced here yet. `TaskbarModel` accepts an optional
+//!   `iconPng` base64 field if a later bridge fills it, otherwise the wheel
+//!   shell's fallback glyph is used.
+
+#![allow(unsafe_code)]
+
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    sync::{Mutex, OnceLock},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use serde::Serialize;
+use windows::{
+    Win32::{
+        Foundation::{CloseHandle, HWND, LPARAM},
+        Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute},
+        System::{
+            Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+            Threading::{
+                OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+                QueryFullProcessImageNameW,
+            },
+        },
+        UI::{
+            Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants},
+            Shell::ShellExecuteW,
+            WindowsAndMessaging::{
+                EnumWindows, FindWindowW, GetClassNameW, GetForegroundWindow, GetWindowTextW,
+                GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_SHOWNORMAL,
+            },
+        },
+    },
+    core::{BOOL, HSTRING, PCWSTR, PWSTR, w},
+};
+
+#[path = "taskbar_apps_parse.rs"]
+mod parse;
+
+pub use parse::{
+    FALLBACK_DISPLAY_NAME, ParsedTaskbarName, expand_environment_with, is_path_style_app_id, normalize_token,
+    parse_taskbar_name, title_strong_match,
+};
+
+/// One button read from the primary taskbar. Field names become camelCase in
+/// JSON for `TaskbarModel.js` (for example `appId`, `isPinned`, `windowCount`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskbarApp {
+    pub app_id: String,
+    pub raw_name: String,
+    pub display_name: String,
+    pub is_pinned: bool,
+    pub is_running: bool,
+    pub window_count: u32,
+}
+
+/// A full refresh result. `error` is `None` on success; on failure a prior
+/// successful list may be returned with `from_cache: true`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskbarSnapshot {
+    pub apps: Vec<TaskbarApp>,
+    /// Unix time in milliseconds.
+    pub captured_at: u64,
+    pub error: Option<String>,
+    pub from_cache: bool,
+}
+
+/// What [`activate`] did. `outcome` is QuickWheel's `switched`, `launched` or
+/// `failed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Activation {
+    pub ok: bool,
+    pub outcome: String,
+    pub message: String,
+    pub method: String,
+}
+
+/// What [`launch_shortcut`] did, in the same shape as [`Activation`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortcutLaunch {
+    pub ok: bool,
+    pub outcome: String,
+    pub message: String,
+    pub method: String,
+}
+
+struct GoodSnapshot {
+    apps: Vec<TaskbarApp>,
+    captured_at: u64,
+}
+
+static LAST_GOOD: OnceLock<Mutex<Option<GoodSnapshot>>> = OnceLock::new();
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
+}
+
+/// Reads and parses the primary taskbar now. An error is returned (rather than
+/// an empty successful list) when the taskbar window or UIA is unavailable.
+pub fn list() -> Result<Vec<TaskbarApp>, String> {
+    super::with_com(|| {
+        // SAFETY: FindWindowW only inspects a class name; COM is initialized by with_com.
+        let shell = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }
+            .map_err(|e| format!("没有找到 Windows 任务栏窗口（Shell_TrayWnd）：{e}"))?;
+        if shell.0.is_null() {
+            return Err("没有找到 Windows 任务栏窗口（Shell_TrayWnd）。".to_owned());
+        }
+        // SAFETY: CoCreateInstance creates the system UI Automation client on this
+        // COM-initialized thread; every interface below is a live COM reference.
+        let automation: IUIAutomation =
+            unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
+                .map_err(|e| format!("无法创建 UI Automation 客户端：{e}"))?;
+        // SAFETY: `shell` is a live HWND just obtained above.
+        let root = unsafe { automation.ElementFromHandle(shell) }
+            .map_err(|e| format!("无法从任务栏窗口取得 UI Automation 根元素：{e}"))?;
+        // SAFETY: COM call on the live automation object.
+        let condition = unsafe { automation.CreateTrueCondition() }
+            .map_err(|e| format!("无法创建 UI Automation 条件：{e}"))?;
+        // SAFETY: COM call on a live root element. This enumerates descendants,
+        // not just children, because Windows 11 nests taskbar buttons.
+        let all = unsafe { root.FindAll(TreeScope_Descendants, &condition) }
+            .map_err(|e| format!("未能读取任务栏的元素列表：{e}"))?;
+        // SAFETY: COM getter on a live array.
+        let length = unsafe { all.Length() }.map_err(|e| format!("未能读取任务栏元素数量：{e}"))?;
+
+        let mut raw: Vec<(String, String)> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        for index in 0..length {
+            // A button can disappear between FindAll and GetElement; that must
+            // not discard the rest of the list (QuickWheel catches the same).
+            let Ok(element) = (unsafe { all.GetElement(index) }) else { continue };
+            // SAFETY: COM property getters on a live element. A stale button's
+            // error only skips that button.
+            let automation_id =
+                unsafe { element.CurrentAutomationId() }.map(|id| id.to_string()).unwrap_or_default();
+            let Some(prefix) = automation_id.get(..6) else { continue };
+            if !prefix.eq_ignore_ascii_case("Appid:") {
+                continue;
+            }
+            let app_id = automation_id[6..].trim();
+            if app_id.is_empty() || !seen.insert(app_id.to_lowercase()) {
+                continue;
+            }
+            let name = unsafe { element.CurrentName() }.map(|name| name.to_string()).unwrap_or_default();
+            raw.push((app_id.to_owned(), name));
+        }
+
+        let apps = raw
+            .into_iter()
+            .map(|(app_id, raw_name)| {
+                let parsed = parse_taskbar_name(&raw_name);
+                TaskbarApp {
+                    app_id,
+                    raw_name: parsed.raw_name,
+                    display_name: parsed.display_name,
+                    is_pinned: parsed.is_pinned,
+                    is_running: parsed.is_running,
+                    window_count: parsed.window_count,
+                }
+            })
+            .collect();
+        Ok(apps)
+    })
+}
+
+fn last_good() -> &'static Mutex<Option<GoodSnapshot>> {
+    LAST_GOOD.get_or_init(|| Mutex::new(None))
+}
+
+/// A refresh with QuickWheel's fallback: on failure return the last successful
+/// list (marked `fromCache` and carrying `error`), or an empty snapshot with
+/// the error when there has never been a good read.
+pub fn snapshot() -> TaskbarSnapshot {
+    match list() {
+        Ok(apps) => {
+            let captured_at = now_ms();
+            *last_good().lock().unwrap_or_else(|e| e.into_inner()) =
+                Some(GoodSnapshot { apps: apps.clone(), captured_at });
+            TaskbarSnapshot { apps, captured_at, error: None, from_cache: false }
+        }
+        Err(error) => match last_good().lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            Some(good) => TaskbarSnapshot {
+                apps: good.apps.clone(),
+                captured_at: good.captured_at,
+                error: Some(error),
+                from_cache: true,
+            },
+            None => TaskbarSnapshot {
+                apps: Vec::new(),
+                captured_at: now_ms(),
+                error: Some(error),
+                from_cache: false,
+            },
+        },
+    }
+}
+
+/// JSON for QML. The shape is [`TaskbarSnapshot`]; this function never panics
+/// on a serialization failure.
+pub fn snapshot_json() -> String {
+    serde_json::to_string(&snapshot()).unwrap_or_else(|error| {
+        format!(
+            r#"{{"apps":[],"capturedAt":{},"error":"snapshot serialization failed: {}","fromCache":false}}"#,
+            now_ms(),
+            error.to_string().replace('"', "'")
+        )
+    })
+}
+
+#[derive(Debug)]
+struct WindowCandidate {
+    hwnd: HWND,
+    title: String,
+    class_name: String,
+    pid: u32,
+    process_path: Option<PathBuf>,
+    is_foreground: bool,
+    is_minimized: bool,
+    z_order: usize,
+}
+
+unsafe extern "system" fn collect_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    // SAFETY: lparam is the `&mut Vec<HWND>` passed by `top_level_windows`
+    // below; the callback runs synchronously during EnumWindows.
+    let handles = unsafe { &mut *(lparam.0 as *mut Vec<HWND>) };
+    handles.push(hwnd);
+    BOOL(1)
+}
+
+fn top_level_windows() -> Vec<HWND> {
+    let mut handles: Vec<HWND> = Vec::new();
+    // SAFETY: the closure pointer only lives for the duration of this call.
+    let _ = unsafe { EnumWindows(Some(collect_window), LPARAM(&mut handles as *mut Vec<HWND> as isize)) };
+    handles
+}
+
+fn window_title(hwnd: HWND) -> String {
+    let mut buffer = [0u16; 512];
+    // SAFETY: buffer is writable for its whole length.
+    let length = unsafe { GetWindowTextW(hwnd, &mut buffer) };
+    if length <= 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buffer[..length as usize]).trim().to_owned()
+}
+
+fn window_class(hwnd: HWND) -> String {
+    let mut buffer = [0u16; 256];
+    // SAFETY: buffer is writable for its whole length.
+    let length = unsafe { GetClassNameW(hwnd, &mut buffer) };
+    if length <= 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buffer[..length as usize])
+}
+
+fn is_cloaked(hwnd: HWND) -> bool {
+    let mut cloaked = 0u32;
+    // SAFETY: writes one u32 into `cloaked`; a failure is treated as not cloaked.
+    let _ = unsafe {
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            (&mut cloaked as *mut u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        )
+    };
+    cloaked != 0
+}
+
+fn process_image_path(pid: u32) -> Option<PathBuf> {
+    // SAFETY: OpenProcess returns an owned handle (closed below); the path
+    // buffer is writable and its length is passed in/out as the API requires.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buffer = [0u16; 1024];
+        let mut length = buffer.len() as u32;
+        let named =
+            QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut length);
+        let _ = CloseHandle(process);
+        named.ok()?;
+        Some(PathBuf::from(String::from_utf16_lossy(&buffer[..length as usize])))
+    }
+}
+
+fn paths_equal(left: &Path, right: &Path) -> bool {
+    left.to_string_lossy().replace('/', "\\").to_lowercase()
+        == right.to_string_lossy().replace('/', "\\").to_lowercase()
+}
+
+fn expand_environment(text: &str) -> String {
+    expand_environment_with(text, |name| std::env::var(name).ok())
+}
+
+/// QuickWheel's score with the parts that are reliable without extra metadata:
+/// title strong match (80), exact process path (130), executable filename
+/// (125), and normalized executable stem (45). The minimum to accept a window
+/// is 60, as in QuickWheel.
+fn score_window(window: &WindowCandidate, display_name: &str, target_path: Option<&Path>) -> i32 {
+    let mut score = 0;
+    if title_strong_match(&window.title, display_name) {
+        score += 80;
+    }
+    if let Some(process_path) = &window.process_path {
+        if let Some(target) = target_path {
+            if paths_equal(process_path, target) {
+                score += 130;
+            }
+            if let (Some(a), Some(b)) = (process_path.file_name(), target.file_name()) {
+                if a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy()) {
+                    score += 125;
+                }
+            }
+        }
+        if let Some(stem) = process_path.file_stem().and_then(|stem| stem.to_str()) {
+            if stem.chars().count() >= 3
+                && !display_name.trim().is_empty()
+                && normalize_token(stem) == normalize_token(display_name)
+            {
+                score += 45;
+            }
+        }
+    }
+    score
+}
+
+fn better_tie_break(candidate: &WindowCandidate, best: &WindowCandidate) -> bool {
+    if candidate.is_foreground != best.is_foreground {
+        return candidate.is_foreground;
+    }
+    if candidate.is_minimized != best.is_minimized {
+        return !candidate.is_minimized;
+    }
+    candidate.z_order < best.z_order
+}
+
+fn find_best_window(app_id: &str, display_name: &str) -> Option<WindowCandidate> {
+    let foreground = unsafe { GetForegroundWindow() };
+    let own_pid = std::process::id();
+    let target_path = is_path_style_app_id(app_id).then(|| PathBuf::from(expand_environment(app_id.trim())));
+    let mut best: Option<(WindowCandidate, i32)> = None;
+
+    for (index, hwnd) in top_level_windows().into_iter().enumerate() {
+        let z_order = index + 1;
+        // SAFETY: plain queries on handles EnumWindows supplied; stale handles
+        // just fail those queries and are skipped.
+        if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            continue;
+        }
+        let title = window_title(hwnd);
+        if title.is_empty() {
+            continue;
+        }
+        let class_name = window_class(hwnd);
+        if matches!(class_name.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+            || class_name.to_lowercase().contains("msctfime")
+            || is_cloaked(hwnd)
+        {
+            continue;
+        }
+        let mut pid = 0u32;
+        // SAFETY: writes the process id into `pid` when the window is live.
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        if pid == 0 || pid == own_pid {
+            continue;
+        }
+        let candidate = WindowCandidate {
+            hwnd,
+            title,
+            class_name,
+            pid,
+            process_path: process_image_path(pid),
+            is_foreground: hwnd == foreground,
+            is_minimized: unsafe { IsIconic(hwnd) }.as_bool(),
+            z_order,
+        };
+        let score = score_window(&candidate, display_name, target_path.as_deref());
+        if score < 60 {
+            continue;
+        }
+        let replace = match &best {
+            None => true,
+            Some((current, current_score)) => {
+                score > *current_score || (score == *current_score && better_tie_break(&candidate, current))
+            }
+        };
+        if replace {
+            best = Some((candidate, score));
+        }
+    }
+
+    best.map(|(candidate, _)| candidate)
+}
+
+fn shell_open(target: &str, arguments: &str) -> Result<(), String> {
+    let target = target.trim();
+    if target.is_empty() {
+        return Err("没有可用的启动目标。".to_owned());
+    }
+    // SAFETY: plain ShellExecuteW with valid strings; the returned value is a
+    // pseudo-handle that is only compared, never closed.
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from(target),
+            &HSTRING::from(arguments.trim()),
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    if result.0 as isize > 32 { Ok(()) } else { Err(format!("ShellExecuteW returned {}", result.0 as isize)) }
+}
+
+/// Launch a taskbar button when no matching window is open. The method string
+/// mirrors QuickWheel's `explorer`, `exe` and `AppsFolder` values.
+fn launch_taskbar_app(app_id: &str) -> Result<String, String> {
+    if app_id.eq_ignore_ascii_case("Microsoft.Windows.Explorer") {
+        let explorer = expand_environment(r"%SystemRoot%\explorer.exe");
+        shell_open(&explorer, "")?;
+        return Ok("explorer".to_owned());
+    }
+    if is_path_style_app_id(app_id) {
+        let path = PathBuf::from(expand_environment(app_id.trim()));
+        if path.is_file() {
+            shell_open(&path.to_string_lossy(), "")?;
+            return Ok("exe".to_owned());
+        }
+        return Err(format!("启动路径不存在：{}", path.display()));
+    }
+    // Packaged apps (and most Windows 11 buttons) expose an AppUserModelID.
+    // `explorer.exe shell:AppsFolder\<appid>` resolves that without needing the
+    // shortcut index QuickWheel used first.
+    shell_open("explorer.exe", &format!("shell:AppsFolder\\{app_id}"))?;
+    Ok("AppsFolder".to_owned())
+}
+
+fn focus_window_and_wait(hwnd: HWND) -> bool {
+    // Reuse NectarLink's existing foreground helper (it also handles the
+    // foreground-lock case QuickWheel's AttachThreadInput path handles).
+    let focused = super::tray::focus_window(hwnd.0 as isize);
+    if !focused {
+        return false;
+    }
+    // The foreground transition can arrive a few milliseconds after restore.
+    for _ in 0..15 {
+        // SAFETY: plain query returning the current foreground handle.
+        if unsafe { GetForegroundWindow() } == hwnd {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+/// Switches to an existing window for the app, or starts the app. Never starts
+/// a second copy once a matching window was found, even if focusing fails.
+///
+/// This can block for a few hundred milliseconds while waiting for a
+/// foreground transition; call it from a worker thread, not the Qt GUI thread.
+pub fn activate(app_id: &str, display_name: &str) -> Activation {
+    let app_id = app_id.trim();
+    let display_name = display_name.trim();
+    if app_id.is_empty() {
+        return Activation {
+            ok: false,
+            outcome: "failed".to_owned(),
+            message: "任务栏应用缺少 Appid。".to_owned(),
+            method: "none".to_owned(),
+        };
+    }
+    if let Some(candidate) = find_best_window(app_id, display_name) {
+        if focus_window_and_wait(candidate.hwnd) {
+            return Activation {
+                ok: true,
+                outcome: "switched".to_owned(),
+                message: format!("已切换到「{display_name}」的窗口：{}", candidate.title),
+                method: format!("window(pid={}, class={})", candidate.pid, candidate.class_name),
+            };
+        }
+        return Activation {
+            ok: false,
+            outcome: "failed".to_owned(),
+            message: format!(
+                "找到「{display_name}」已打开的窗口「{}」，但未能切到前台。不会启动第二份，请再试一次或从任务栏切换。",
+                candidate.title
+            ),
+            method: "window-failed".to_owned(),
+        };
+    }
+    match launch_taskbar_app(app_id) {
+        Ok(method) => {
+            let shown = if display_name.is_empty() { app_id } else { display_name };
+            Activation {
+                ok: true,
+                outcome: "launched".to_owned(),
+                message: format!("已启动「{shown}」（{method}）"),
+                method,
+            }
+        }
+        Err(error) => {
+            let shown = if display_name.is_empty() { app_id } else { display_name };
+            Activation {
+                ok: false,
+                outcome: "failed".to_owned(),
+                message: format!("启动「{shown}」失败：{error}"),
+                method: "none".to_owned(),
+            }
+        }
+    }
+}
+
+/// JSON for QML: [`Activation`] serialized.
+pub fn activate_json(app_id: &str, display_name: &str) -> String {
+    let result = activate(app_id, display_name);
+    serde_json::to_string(&result).unwrap_or_else(|error| {
+        format!(
+            r#"{{"ok":false,"outcome":"failed","message":"activation serialization failed: {}","method":"none"}}"#,
+            error.to_string().replace('"', "'")
+        )
+    })
+}
+
+/// Starts one configured system shortcut. `%VAR%` placeholders in the target
+/// and arguments are expanded like `Environment.ExpandEnvironmentVariables`
+/// did in QuickWheel's `ShortcutLauncher`. A protocol URI without arguments
+/// falls back to `explorer.exe <uri>` (for example `ms-settings:`).
+pub fn launch_shortcut(name: &str, target: &str, arguments: &str) -> ShortcutLaunch {
+    let display = if name.trim().is_empty() { "快捷方式" } else { name.trim() };
+    let target = expand_environment(target.trim());
+    let arguments = expand_environment(arguments.trim());
+    if target.is_empty() {
+        return ShortcutLaunch {
+            ok: false,
+            outcome: "failed".to_owned(),
+            message: format!("「{display}」没有设置启动目标。"),
+            method: "shortcut".to_owned(),
+        };
+    }
+    let mut result = shell_open(&target, &arguments);
+    if result.is_err() && arguments.is_empty() && (target.contains("://") || target.trim_end().ends_with(':'))
+    {
+        // Some URI handlers cannot be started directly; let Explorer resolve
+        // the protocol (for example ms-settings:), as QuickWheel did.
+        result = shell_open("explorer.exe", &target);
+    }
+    match result {
+        Ok(()) => ShortcutLaunch {
+            ok: true,
+            outcome: "launched".to_owned(),
+            message: format!("已启动「{display}」"),
+            method: "shortcut".to_owned(),
+        },
+        Err(error) => ShortcutLaunch {
+            ok: false,
+            outcome: "failed".to_owned(),
+            message: format!("启动「{display}」失败：{error}"),
+            method: "shortcut".to_owned(),
+        },
+    }
+}
+
+/// JSON for QML: [`ShortcutLaunch`] serialized.
+pub fn launch_shortcut_json(name: &str, target: &str, arguments: &str) -> String {
+    let result = launch_shortcut(name, target, arguments);
+    serde_json::to_string(&result).unwrap_or_else(|error| {
+        format!(
+            r#"{{"ok":false,"outcome":"failed","message":"shortcut serialization failed: {}","method":"shortcut"}}"#,
+            error.to_string().replace('"', "'")
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn window(title: &str, path: Option<&str>, order: usize) -> WindowCandidate {
+        WindowCandidate {
+            // Only used by score/tie-break tests; never dereferenced.
+            hwnd: HWND(std::ptr::null_mut()),
+            title: title.to_owned(),
+            class_name: "TestWindow".to_owned(),
+            pid: 42,
+            process_path: path.map(PathBuf::from),
+            is_foreground: false,
+            is_minimized: false,
+            z_order: order,
+        }
+    }
+
+    #[test]
+    fn title_match_is_the_acceptance_threshold() {
+        let candidate =
+            window("新标签页 - Google Chrome", Some(r"C:\Program Files\Google\Chrome\chrome.exe"), 1);
+        assert_eq!(score_window(&candidate, "Google Chrome", None), 80);
+        assert_eq!(
+            score_window(&window("Not Chrome", Some(r"C:\x\chrome.exe"), 1), "Google Chrome", None),
+            0
+        );
+    }
+
+    #[test]
+    fn exact_executable_path_and_filename_score_above_threshold() {
+        let candidate = window("Some unrelated title", Some(r"C:\Windows\System32\Notepad.exe"), 1);
+        let target = Path::new(r"c:\windows\system32\notepad.exe");
+        assert_eq!(score_window(&candidate, "Notepad", Some(target)), 130 + 125 + 45);
+    }
+
+    #[test]
+    fn tie_break_prefers_foreground_then_restored_then_highest_z_order() {
+        let mut a = window("A", None, 3);
+        let mut b = window("B", None, 2);
+        b.is_foreground = true;
+        assert!(better_tie_break(&b, &a));
+        b.is_foreground = false;
+        b.is_minimized = false;
+        a.is_minimized = true;
+        assert!(better_tie_break(&b, &a));
+        a.is_minimized = false;
+        assert!(better_tie_break(&b, &a), "lower z_order wins at the same state");
+    }
+
+    #[test]
+    fn an_empty_shortcut_target_fails_without_calling_the_shell() {
+        let result = launch_shortcut("  ", "   ", "--anything");
+        assert!(!result.ok);
+        assert_eq!(result.outcome, "failed");
+        assert!(result.message.contains("没有设置启动目标"));
+    }
+
+    #[test]
+    fn empty_activation_inputs_fail_cleanly() {
+        let result = activate("  ", "x");
+        assert!(!result.ok);
+        assert_eq!(result.method, "none");
+        assert!(!activate_json("", "").is_empty());
+    }
+}

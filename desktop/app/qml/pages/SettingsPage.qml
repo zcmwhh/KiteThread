@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Dialogs
 import app.nectarlink
+import "../wheel/WheelSettingsStore.js" as WheelSettingsStore
 
 // Settings (#813, #293): 22 sections in three groups, your devices, the
 // features and the app. Sidebar shows one section at a time; One page (an
@@ -20,6 +21,26 @@ Item {
     // The section the sidebar shows, and the one a link or search opened last.
     property string currentSection: "devices"
     signal pairRequested
+    // Fork: QuickWheel settings. Loaded from AppController.wheelSettings() and
+    // saved on every edit; WheelSession reloads it when the wheel opens.
+    property var wheelSettings: WheelSettingsStore.defaults()
+    function loadWheelSettings() {
+        const parsed = WheelSettingsStore.parse(AppController.wheelSettings())
+        page.wheelSettings = parsed.settings
+        AppController.setWheelHoldMs(page.wheelSettings.holdThresholdMs)
+    }
+    function saveWheelSettings() {
+        AppController.setWheelSettings(WheelSettingsStore.serialize(page.wheelSettings))
+        AppController.setWheelHoldMs(page.wheelSettings.holdThresholdMs)
+    }
+    function editWheelSettings(patch) {
+        page.wheelSettings = WheelSettingsStore.withChanges(page.wheelSettings, patch)
+        page.saveWheelSettings()
+    }
+    function applyWheelPages(pages) {
+        page.wheelSettings = WheelSettingsStore.withPages(page.wheelSettings, pages)
+        page.saveWheelSettings()
+    }
 
     readonly property bool wideLayout: page.width >= 680
     // Below 680 px both layouts fold (#813).
@@ -83,6 +104,7 @@ Item {
         { id: "appearance", group: "app", title: qsTr("Appearance"), icon: Icons.palette, light: true, subtitle: qsTr("Theme, mode, size and layout") },
         { id: "general", group: "app", title: qsTr("General"), icon: StrokeIcons.settingsLaptop, subtitle: qsTr("Language, startup, tray and Nectar Island") },
         { id: "shortcuts", group: "app", title: qsTr("Shortcuts and rules"), icon: Icons.bolt, subtitle: qsTr("Hotkeys and automations") },
+        { id: "wheel", group: "app", title: qsTr("快捷轮盘"), icon: Icons.bolt, subtitle: qsTr("CapsLock 长按呼出；手机功能、任务栏应用与系统快捷方式") },
         { id: "agents", group: "app", title: qsTr("AI agents"), icon: StrokeIcons.settingsTerminal, subtitle: qsTr("Assistants that use your devices") },
         { id: "storage", group: "app", title: qsTr("Storage and privacy"), icon: StrokeIcons.settingsList, subtitle: qsTr("History, caches and what leaves this PC") },
         { id: "connection", group: "app", title: qsTr("Connection"), icon: StrokeIcons.settingsWifi, subtitle: qsTr("Doctor, network, API and logs") },
@@ -603,6 +625,7 @@ Item {
         }
     }
     Component.onCompleted: {
+        page.loadWheelSettings()
         if (active) {
             syncSectionSideEffects()
             if (Preferences.settingsLayoutOffer)
@@ -4713,16 +4736,21 @@ Item {
                                 width: parent.width
                             }
 
-                            CloseChoiceRow {
+                            // Fork (Wheel/Light): X now always enters light tray
+                            // mode when a phone is paired; the old choice to
+                            // quit on close is gone. Keep the row as an
+                            // explanation instead of a dead switch.
+                            ListRow {
                                 id: closeChoiceRow
-                                // settings:general:on-close (the first-close question, the Island menu).
                                 objectName: "on-close"
                                 x: startupPairRow.splitCols && !LayoutMirroring.enabled ? (parent.width - width) : 0
                                 y: startupPairRow.splitCols
                                     ? Math.round((parent.height - height) / 2)
                                     : (startWinRow.implicitHeight + 1)
                                 width: startupPairRow.colWidth
-                                trayAvailable: page.trayAvailable
+                                iconPath: Icons.minimize
+                                title: qsTr("关闭主窗口")
+                                description: qsTr("自动进入轻量托盘模式，已打开的手机应用窗口保持不动；退出请使用托盘菜单。")
                             }
                         }
 
@@ -5632,6 +5660,55 @@ Item {
                     }
                 }
             }
+            }
+
+            // ================================================================
+            // APP: Quick wheel (fork)
+            // ================================================================
+            SettingsSection {
+                settingsSection: "wheel"
+                iconPath: page.category("wheel").icon
+                title: page.sectionTitle("wheel")
+                subtitle: page.category("wheel").subtitle
+                groupLabel: page.groupLabelFor("wheel")
+                onePage: page.onePage
+                shown: page.sectionShown("wheel")
+                isNew: false
+                prefetch: page.buildRest
+                onToggled: page.toggleSection("wheel")
+
+                SettingsBody {
+                    WheelSettingsPanel {
+                        width: parent.width
+                        // The native hook in this version only supports the
+                        // default CapsLock trigger; do not offer keys it does
+                        // not watch.
+                        triggerOptions: [{ id: "CapsLock", label: "CapsLock" }]
+                        triggerKey: page.wheelSettings.triggerKey
+                        holdThresholdMs: page.wheelSettings.holdThresholdMs
+                        deadZone: page.wheelSettings.deadZone
+                        radius: page.wheelSettings.radius
+                        mode: page.wheelSettings.mode
+                        pages: page.wheelSettings.pages
+                        defaultPhoneModule: page.wheelSettings.defaultPhoneModule
+                        showPreview: !page.onePage
+                        onTriggerKeyPicked: (id) => page.editWheelSettings({ "triggerKey": id })
+                        onHoldThresholdEdited: (ms) => page.editWheelSettings({ "holdThresholdMs": ms })
+                        onDeadZoneEdited: (px) => page.editWheelSettings({ "deadZone": px })
+                        onRadiusEdited: (px) => page.editWheelSettings({ "radius": px })
+                        onModePicked: (mode) => page.editWheelSettings({ "mode": mode })
+                        onDefaultPhoneModulePicked: (id) => page.editWheelSettings({ "defaultPhoneModule": id })
+                        onPagesEdited: (pages) => page.applyWheelPages(pages)
+                        onPageToggled: (id, on) => {
+                            page.wheelSettings = WheelSettingsStore.setPageEnabled(page.wheelSettings, id, on)
+                            page.saveWheelSettings()
+                        }
+                        onPageMoved: (id, toIndex) => {
+                            page.wheelSettings = WheelSettingsStore.movePage(page.wheelSettings, id, toIndex)
+                            page.saveWheelSettings()
+                        }
+                    }
+                }
             }
 
             // ================================================================

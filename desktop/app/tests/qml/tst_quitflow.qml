@@ -129,22 +129,23 @@ Item {
                     "and never asks")
         }
 
-        function test_the_first_close_asks_on_a_new_install_once_paired() {
-            compare(flow.closeAction(root.state({ closeChoiceMade: false })), "ask")
-            compare(flow.closeAction(root.state({ closeChoiceMade: false, os: "linux" })), "ask")
+        function test_closing_enters_light_tray_state_once_paired() {
+            compare(flow.closeAction(root.state({ closeChoiceMade: false })), "hide")
+            compare(flow.closeAction(root.state({ closeChoiceMade: false, os: "linux" })), "hide")
             compare(flow.closeAction(root.state({ closeChoiceMade: false, paired: false })), "quit",
                     "nothing to keep running for before pairing")
         }
 
-        function test_a_mac_is_never_asked() {
+        function test_close_to_tray_is_the_default_on_every_platform() {
             compare(flow.closeAction(root.state({ closeChoiceMade: false, os: "osx" })), "hide")
-            compare(flow.closeAction(root.state({ closeChoiceMade: false, os: "osx", closeToTray: false })), "quit")
+            compare(flow.closeAction(root.state({ closeChoiceMade: false, os: "osx", closeToTray: false })), "hide")
         }
 
-        function test_the_choice_decides_once_made() {
+        function test_the_old_quit_choice_does_not_bypass_light_mode() {
             compare(flow.closeAction(root.state({ closeToTray: true })), "hide")
-            compare(flow.closeAction(root.state({ closeToTray: false })), "quit")
-            compare(flow.closeAction(root.state({ closeToTray: true, paired: false })), "hide")
+            compare(flow.closeAction(root.state({ closeToTray: false })), "hide",
+                    "the tray menu remains the explicit way to quit")
+            compare(flow.closeAction(root.state({ closeToTray: true, paired: false })), "quit")
         }
 
         function test_keep_running_answers_the_first_close() {
