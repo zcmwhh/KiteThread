@@ -275,12 +275,22 @@ QtObject {
         return DeviceList.count > 0
             ? Math.min(Math.max(0, AppController.currentDevice), DeviceList.count - 1) : -1
     }
+    // DeviceList.revision only changes for row inserts/removes/identity
+    // changes. Link and battery updates only emit dataChanged (revision stays
+    // the same), so the taskbar glyph needs this local revision to follow a
+    // phone that connects, disconnects, or changes battery after startup.
+    property int taskbarPhoneRevision: 0
+    readonly property Connections taskbarPhoneDataWatch: Connections {
+        target: DeviceList
+        function onDataChanged() { app.taskbarPhoneRevision += 1 }
+    }
     // Read DeviceList.revision directly in each binding. The model exposes its
     // rows only through roleAt(), which is not a notifying property; reading
     // revision inside a helper function did not reliably register a QML
     // dependency, so the widget kept its startup values (offline, no battery).
     readonly property string taskbarPhoneName: {
         DeviceList.revision
+        app.taskbarPhoneRevision
         const row = taskbarPhoneRow
         if (row < 0 || DeviceList.revision < 0) return ""
         const value = DeviceList.roleAt(row, "name")
@@ -288,12 +298,14 @@ QtObject {
     }
     readonly property bool taskbarPhoneOnline: {
         DeviceList.revision
+        app.taskbarPhoneRevision
         const row = taskbarPhoneRow
         return row >= 0 && DeviceList.revision >= 0
             && Boolean(DeviceList.roleAt(row, "online"))
     }
     readonly property int taskbarPhoneBattery: {
         DeviceList.revision
+        app.taskbarPhoneRevision
         const row = taskbarPhoneRow
         if (row < 0 || DeviceList.revision < 0) return -1
         const value = DeviceList.roleAt(row, "battery")
@@ -301,12 +313,14 @@ QtObject {
     }
     readonly property bool taskbarPhoneCharging: {
         DeviceList.revision
+        app.taskbarPhoneRevision
         const row = taskbarPhoneRow
         return row >= 0 && DeviceList.revision >= 0
             && Boolean(DeviceList.roleAt(row, "charging"))
     }
     readonly property string taskbarPhonePath: {
         DeviceList.revision
+        app.taskbarPhoneRevision
         const row = taskbarPhoneRow
         if (row < 0 || DeviceList.revision < 0) return ""
         const value = DeviceList.roleAt(row, "path")

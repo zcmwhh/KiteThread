@@ -205,3 +205,12 @@ node --test desktop/app/tests/wheel-core.test.cjs desktop/app/tests/taskbar-shor
 - 已知限制：挂件目前不会跟随任务栏自动隐藏/全屏状态，任务栏隐藏时
   它仍会浮在屏幕右下角（可能盖在游戏上）；自动隐藏、全屏/游戏时隐藏
   需要下一轮补。
+- 2026-12-26 追加：实测“手机已连接但点图标提示离线”的根因是
+  `DeviceList.revision` 只在行插入/删除/身份变化时递增，连接/电量
+  变化只发 `dataChanged`。`App.qml` 现增加 `taskbarPhoneRevision`
+  属性并通过 `Connections` 监听 `DeviceList.dataChanged`，各
+  `taskbarPhone*` 绑定读取它。新构建启动时手机尚未连接、约 4 秒后连上
+  LAN，图标自动出现电量填充；此时任务栏可见，图标显示在其上方，
+  UI Automation 能读到设备名 `REDMI K80 Ultra`。提示文案使用同一组
+  `connected`/电量/`path` 属性，但本次未再用鼠标悬停截图逐字核对，
+  需要用户点击确认。
