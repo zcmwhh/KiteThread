@@ -172,3 +172,36 @@ node --test desktop/app/tests/wheel-core.test.cjs desktop/app/tests/taskbar-shor
 隐藏恢复；手机功能弹窗无根打开（主窗口处于轻量模式）；任务栏应用切换/启动；
 系统快捷方式启动；关闭主窗口后已打开手机应用窗口保持播放；任务栏手机挂件
 在各 DPI/多屏/全屏下的位置与悬停。
+
+## 2026-12-25 实测修复补充（MinGW debug 实测版）
+
+- 已用 `F:\hbtools` 的 Qt 6.12 MinGW + Rust GNU 工具链成功构建并启动
+  `nectarlink-desktop.exe`；用户实测反馈轮盘、弹窗等新增功能基本正常。
+  GNU 兼容改动（vcam/DirectShow、`desktop/app/build.rs` 的 Qt6Quick
+  链接参数、`taskbar_apps.rs`/`wheel_hooks.rs`）已同步回仓库；cxx-qt
+  的 `std::call_once` 初始化补丁目前只改在本机 cargo registry。
+- 中文界面原因：`desktop-settings.json` 的 `language` 已设为 `zh_CN`，
+  但 debug 版 exe 旁没有 `nectarlink_zh_CN.qm`，所以界面回退英文。
+  现用 `lrelease` 编译 `nectarlink_zh_CN.ts` 并放到 exe 旁；同时为
+  新增的 9 个 QML 上下文（`PhoneTaskbarWidget`、`Wheel*Popup`、
+  `WheelPopupWindow`、`TaskbarPage`、`WheelSettingsPanel`）补充了
+  144 条中文翻译。主界面已用截图确认显示中文。
+- 任务栏手机图标原因一：`App.qml` 初始写成
+  `showWhenDisconnected=false`，且 `taskbarRole()` 函数读取
+  `DeviceList.revision` 不构成可靠的通知依赖，导致挂件拿不到
+  在线/电量状态，常常不创建可见窗口。现在始终显示挂件（断连为
+  灰色），并把每个状态改为在绑定中直接读取 `DeviceList.revision`
+  和 `roleAt()`。后台验证：挂件窗口 `visible=True`、`TOPMOST`，
+  手机在线时有电量填充，标题/提示走中文翻译。
+- 任务栏手机图标原因二：任务栏自动隐藏、滑出时会把自己的窗口抬到
+  最前，盖住独立的 topmost 工具窗。新增
+  `src/win/taskbar_widget.rs` 后台线程，每 200ms 只对自身进程内的小型
+  `QWindowTool*` 窗口调用
+  `SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE
+  | SWP_NOOWNERZORDER)`；不抢焦点、不移动鼠标、不模拟输入。该线程已
+  随新构建运行；因用户当时在游戏，未移动鼠标去主动唤出任务栏，所以
+  “任务栏滑出时盖在其上”这一点仍需要用户空闲时目视确认（此前用
+  外部循环重设 topmost 已确认可把图标显示在滑出的任务栏之上）。
+- 已知限制：挂件目前不会跟随任务栏自动隐藏/全屏状态，任务栏隐藏时
+  它仍会浮在屏幕右下角（可能盖在游戏上）；自动隐藏、全屏/游戏时隐藏
+  需要下一轮补。

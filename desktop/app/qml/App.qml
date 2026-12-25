@@ -275,19 +275,43 @@ QtObject {
         return DeviceList.count > 0
             ? Math.min(Math.max(0, AppController.currentDevice), DeviceList.count - 1) : -1
     }
-    function taskbarRole(role, fallback) {
+    // Read DeviceList.revision directly in each binding. The model exposes its
+    // rows only through roleAt(), which is not a notifying property; reading
+    // revision inside a helper function did not reliably register a QML
+    // dependency, so the widget kept its startup values (offline, no battery).
+    readonly property string taskbarPhoneName: {
         DeviceList.revision
         const row = taskbarPhoneRow
-        if (row < 0 || DeviceList.revision < 0)
-            return fallback
-        const value = DeviceList.roleAt(row, role)
-        return value === undefined || value === null ? fallback : value
+        if (row < 0 || DeviceList.revision < 0) return ""
+        const value = DeviceList.roleAt(row, "name")
+        return value === undefined || value === null ? "" : String(value)
     }
-    readonly property string taskbarPhoneName: String(taskbarRole("name", "") || "")
-    readonly property bool taskbarPhoneOnline: Boolean(taskbarRole("online", false))
-    readonly property int taskbarPhoneBattery: Number(taskbarRole("battery", -1))
-    readonly property bool taskbarPhoneCharging: Boolean(taskbarRole("charging", false))
-    readonly property string taskbarPhonePath: String(taskbarRole("path", "") || "")
+    readonly property bool taskbarPhoneOnline: {
+        DeviceList.revision
+        const row = taskbarPhoneRow
+        return row >= 0 && DeviceList.revision >= 0
+            && Boolean(DeviceList.roleAt(row, "online"))
+    }
+    readonly property int taskbarPhoneBattery: {
+        DeviceList.revision
+        const row = taskbarPhoneRow
+        if (row < 0 || DeviceList.revision < 0) return -1
+        const value = DeviceList.roleAt(row, "battery")
+        return value === undefined || value === null ? -1 : Number(value)
+    }
+    readonly property bool taskbarPhoneCharging: {
+        DeviceList.revision
+        const row = taskbarPhoneRow
+        return row >= 0 && DeviceList.revision >= 0
+            && Boolean(DeviceList.roleAt(row, "charging"))
+    }
+    readonly property string taskbarPhonePath: {
+        DeviceList.revision
+        const row = taskbarPhoneRow
+        if (row < 0 || DeviceList.revision < 0) return ""
+        const value = DeviceList.roleAt(row, "path")
+        return value === undefined || value === null ? "" : String(value)
+    }
     readonly property Component phoneTaskbarComponent: Component {
         PhoneTaskbarWidget {}
     }
@@ -305,7 +329,6 @@ QtObject {
         w.charging = Qt.binding(() => app.taskbarPhoneCharging)
         w.transport = Qt.binding(() => app.taskbarPhonePath)
         w.lightMode = Qt.binding(() => !AppController.systemDark)
-        w.showWhenDisconnected = false
         // The overlay sits in the taskbar band, just left of the system status
         // cluster. Both values are tunable; Windows does not let a foreign
         // window read the cluster's live bounds without native UI Automation.
@@ -315,6 +338,10 @@ QtObject {
         // Bind visibility last so the glyph appears only when the rest of the
         // state is already in place.
         w.connected = Qt.binding(() => app.taskbarPhoneOnline)
+        // Keep the icon in the taskbar even while the phone is offline (drawn
+        // grey), matching the requested taskbar status glyph. Previously this
+        // was false, so no HWND existed at all whenever no phone was online.
+        w.showWhenDisconnected = true
         app.phoneTaskbarWidget = w
     }
 

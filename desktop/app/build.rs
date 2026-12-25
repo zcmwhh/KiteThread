@@ -944,6 +944,16 @@ fn main() {
     println!("cargo:rerun-if-changed=cpp/native_window.cpp");
     println!("cargo:rerun-if-changed=cpp/video_view.h");
     println!("cargo:rerun-if-changed=cpp/video_view.cpp");
+    // MinGW/ld resolves import libraries in command-line order. cxx-qt emits
+    // Qt6Quick before the generated QML archive, so references from that
+    // archive to QQuickItem/QQuickWindow are left unresolved. Add the import
+    // library once more at the end for GNU Windows builds only; MSVC's link
+    // order does not need this.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
+    {
+        println!("cargo:rustc-link-arg=-lQt6Quick");
+    }
 }
 
 fn build_linux_video_codec() {

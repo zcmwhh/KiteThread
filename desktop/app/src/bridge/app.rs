@@ -1696,6 +1696,10 @@ impl cxx_qt::Initialize for qobject::AppController {
                     WheelEvent::Cancelled => object.wheel_cancelled(),
                 });
             });
+            // Keep the phone taskbar glyph above Explorer's taskbar when it
+            // slides in (auto-hide) without activating this app or moving the
+            // pointer. Only our own small Qt tool windows are touched.
+            crate::platform::taskbar_widget::start();
         }
     }
 }

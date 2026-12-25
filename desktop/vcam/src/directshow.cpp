@@ -5,6 +5,10 @@
 #include <streams.h>
 #include <memory>
 #include <new>
+#ifdef __MINGW32__
+#include <algorithm>
+using std::max;
+#endif
 
 // Required by the DirectShow Base Classes' optional filter registration
 // helpers. NectarLink supplies its own COM entry points and registration.

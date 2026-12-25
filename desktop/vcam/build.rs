@@ -64,8 +64,15 @@ fn build_directshow() {
         .define("_UNICODE", None)
         .define("_CRT_SECURE_NO_WARNINGS", None)
         .include(base)
-        .warnings(false)
-        .file("src/directshow.cpp");
+        .warnings(false);
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
+        // MinGW's headers do not provide the MSVC SAL annotations used by the
+        // vendored DirectShow base classes. Only local builds with GNU need
+        // these no-op definitions; MSVC builds keep the real sal.h.
+        let sal = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/mingw_sal.h");
+        build.flag("-include").flag(&sal);
+        println!("cargo:rerun-if-changed={}", sal.display());
+    }
     for source in [
         "amextra",
         "amfilter",
@@ -83,7 +90,11 @@ fn build_directshow() {
     ] {
         build.file(base.join(format!("{source}.cpp")));
     }
-    build.compile("nectarlink_directshow");
+    // Keep every DirectShow source in one archive: with GNU ld, archive
+    // ordering matters, and one archive avoids a base-classes/app ordering
+    // dependency. mingw_sal.h includes the libstdc++ headers before defining
+    // the SAL shims so later <tuple> instantiations stay intact.
+    build.file("src/directshow.cpp").compile("nectarlink_directshow");
     for library in ["strmiids", "uuid", "winmm", "oleaut32", "ole32", "user32"] {
         println!("cargo:rustc-link-lib={library}");
     }

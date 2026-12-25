@@ -25285,4 +25285,607 @@ What it needs
         <translation>关闭</translation>
     </message>
 </context>
+    <context>
+        <name>PhoneTaskbarWidget</name>
+        <message>
+            <source>NectarLink phone status</source>
+            <translation>NectarLink 手机状态</translation>
+        </message>
+        <message>
+            <source>Phone</source>
+            <translation>手机</translation>
+        </message>
+        <message>
+            <source>Charging</source>
+            <translation>充电中</translation>
+        </message>
+        <message>
+            <source>Offline</source>
+            <translation>离线</translation>
+        </message>
+        <message>
+            <source>USB</source>
+            <translation>USB</translation>
+        </message>
+        <message>
+            <source>USB network</source>
+            <translation>USB 网络</translation>
+        </message>
+        <message>
+            <source>Bluetooth</source>
+            <translation>蓝牙</translation>
+        </message>
+        <message>
+            <source>Away</source>
+            <translation>离开</translation>
+        </message>
+        <message>
+            <source>Connected</source>
+            <translation>已连接</translation>
+        </message>
+    </context>
+    <context>
+        <name>WheelAppsPopup</name>
+        <message>
+            <source>Opening apps in windows isn&#x27;t supported on this phone.</source>
+            <translation>此手机不支持在窗口中打开应用。</translation>
+        </message>
+        <message>
+            <source>Opening apps in windows needs Android %1 or newer on the phone.</source>
+            <translation>在窗口中打开应用需要手机运行 Android %1 或更高版本。</translation>
+        </message>
+        <message>
+            <source>Set up Wireless debugging in NectarLink on the phone to open its apps here.</source>
+            <translation>在手机上的 NectarLink 中设置无线调试，即可在此打开其应用。</translation>
+        </message>
+        <message>
+            <source>%1 can&#x27;t be opened right now because it is turned off on the phone.</source>
+            <translation>%1 目前在手机上已关闭，无法打开。</translation>
+        </message>
+        <message>
+            <source>Phone apps</source>
+            <translation>手机应用</translation>
+        </message>
+        <message>
+            <source>Open %1&#x27;s apps here</source>
+            <translation>在此打开 %1 的应用</translation>
+        </message>
+        <message>
+            <source>Pair your phone to open its apps in windows on this PC.</source>
+            <translation>配对手机后，即可在本机的窗口中打开其应用。</translation>
+        </message>
+        <message>
+            <source>Search %1&#x27;s apps</source>
+            <translation>搜索 %1 的应用</translation>
+        </message>
+        <message>
+            <source>Search apps</source>
+            <translation>搜索应用</translation>
+        </message>
+        <message>
+            <source>Refresh</source>
+            <translation>刷新</translation>
+        </message>
+        <message>
+            <source>Couldn&#x27;t load apps</source>
+            <translation>无法加载应用</translation>
+        </message>
+        <message>
+            <source>No apps match.</source>
+            <translation>没有匹配的应用。</translation>
+        </message>
+        <message>
+            <source>No apps to open.</source>
+            <translation>没有可打开的应用。</translation>
+        </message>
+        <message>
+            <source>Unable to load apps.</source>
+            <translation>无法加载应用。</translation>
+        </message>
+        <message>
+            <source>Try again</source>
+            <translation>重试</translation>
+        </message>
+        <message>
+            <source>%1 (Work)</source>
+            <translation>%1（工作）</translation>
+        </message>
+        <message>
+            <source>%1 (Clone)</source>
+            <translation>%1（分身）</translation>
+        </message>
+        <message>
+            <source>%1, turned off</source>
+            <translation>%1，已停用</translation>
+        </message>
+        <message>
+            <source>%1, open</source>
+            <translation>%1，打开</translation>
+        </message>
+        <message>
+            <source>Off</source>
+            <translation>已关闭</translation>
+        </message>
+    </context>
+    <context>
+        <name>WheelCallsPopup</name>
+        <message>
+            <source>Calls are off for %1</source>
+            <translation>%1的通话功能已关闭</translation>
+        </message>
+        <message>
+            <source>Allow call log on %1</source>
+            <translation>在%1上允许通话记录</translation>
+        </message>
+        <message>
+            <source>%1 isn&#x27;t connected</source>
+            <translation>%1未连接</translation>
+        </message>
+        <message>
+            <source>Couldn&#x27;t load recent calls</source>
+            <translation>无法加载最近通话</translation>
+        </message>
+        <message>
+            <source>Enable Calls in Settings.</source>
+            <translation>请在设置中启用通话。</translation>
+        </message>
+        <message>
+            <source>Grant call log permission on %1.</source>
+            <translation>请在%1上授予通话记录权限。</translation>
+        </message>
+        <message>
+            <source>Connect %1 to view recent calls.</source>
+            <translation>连接%1以查看最近通话。</translation>
+        </message>
+        <message>
+            <source>Unable to load call log.</source>
+            <translation>无法加载通话记录。</translation>
+        </message>
+        <message>
+            <source>Contacts are off for %1</source>
+            <translation>%1的联系人功能已关闭</translation>
+        </message>
+        <message>
+            <source>Allow contacts on %1</source>
+            <translation>在%1上允许联系人</translation>
+        </message>
+        <message>
+            <source>Couldn&#x27;t load contacts</source>
+            <translation>无法加载联系人</translation>
+        </message>
+        <message>
+            <source>Enable Contacts in Settings.</source>
+            <translation>请在设置中启用联系人。</translation>
+        </message>
+        <message>
+            <source>Grant contacts permission on %1.</source>
+            <translation>请在%1上授予联系人权限。</translation>
+        </message>
+        <message>
+            <source>Connect %1 to view contacts.</source>
+            <translation>连接%1以查看联系人。</translation>
+        </message>
+        <message>
+            <source>Unable to load contacts.</source>
+            <translation>无法加载联系人。</translation>
+        </message>
+        <message>
+            <source>Yesterday</source>
+            <translation>昨天</translation>
+        </message>
+        <message>
+            <source>%1s</source>
+            <translation>%1秒</translation>
+        </message>
+        <message>
+            <source>Call from your PC</source>
+            <translation>从电脑拨打电话</translation>
+        </message>
+        <message>
+            <source>Pair your phone to view calls and contacts.</source>
+            <translation>配对手机以查看通话和联系人。</translation>
+        </message>
+        <message>
+            <source>Connect %1 to view calls and contacts.</source>
+            <translation>连接%1以查看通话和联系人。</translation>
+        </message>
+        <message>
+            <source>Recent</source>
+            <translation>最近</translation>
+        </message>
+        <message>
+            <source>Contacts</source>
+            <translation>联系人</translation>
+        </message>
+        <message>
+            <source>Refresh</source>
+            <translation>刷新</translation>
+        </message>
+        <message>
+            <source>Search calls</source>
+            <translation>搜索通话</translation>
+        </message>
+        <message>
+            <source>Search contacts</source>
+            <translation>搜索联系人</translation>
+        </message>
+        <message>
+            <source>Phone number to call</source>
+            <translation>要拨打的电话号码</translation>
+        </message>
+        <message>
+            <source>Enter a number</source>
+            <translation>输入号码</translation>
+        </message>
+        <message>
+            <source>Call</source>
+            <translation>呼叫</translation>
+        </message>
+        <message>
+            <source>Try again</source>
+            <translation>重试</translation>
+        </message>
+        <message>
+            <source>No calls match.</source>
+            <translation>没有匹配的通话。</translation>
+        </message>
+        <message>
+            <source>No recent calls.</source>
+            <translation>暂无最近通话。</translation>
+        </message>
+        <message>
+            <source>Unknown caller</source>
+            <translation>未知来电</translation>
+        </message>
+        <message>
+            <source>Missed</source>
+            <translation>未接</translation>
+        </message>
+        <message>
+            <source>Outgoing</source>
+            <translation>呼出</translation>
+        </message>
+        <message>
+            <source>Declined</source>
+            <translation>已拒接</translation>
+        </message>
+        <message>
+            <source>Incoming</source>
+            <translation>来电</translation>
+        </message>
+        <message>
+            <source>Call %1</source>
+            <translation>呼叫%1</translation>
+        </message>
+        <message>
+            <source>Load older</source>
+            <translation>加载更早</translation>
+        </message>
+        <message>
+            <source>No contacts match.</source>
+            <translation>没有匹配的联系人。</translation>
+        </message>
+        <message>
+            <source>No contacts on this phone.</source>
+            <translation>此手机上没有联系人。</translation>
+        </message>
+    </context>
+    <context>
+        <name>WheelMessagesPopup</name>
+        <message>
+            <source>Text from your PC</source>
+            <translation>从电脑发短信</translation>
+        </message>
+        <message>
+            <source>%1 isn&#x27;t connected</source>
+            <translation>%1未连接</translation>
+        </message>
+        <message>
+            <source>Messages are off for %1</source>
+            <translation>%1的消息功能已关闭</translation>
+        </message>
+        <message>
+            <source>Allow texting on %1</source>
+            <translation>在%1上允许收发短信</translation>
+        </message>
+        <message>
+            <source>Couldn&#x27;t load messages</source>
+            <translation>无法加载消息</translation>
+        </message>
+        <message>
+            <source>Pair your phone to read and send texts.</source>
+            <translation>配对手机以阅读和发送短信。</translation>
+        </message>
+        <message>
+            <source>Connect %1 to view messages.</source>
+            <translation>连接%1以查看消息。</translation>
+        </message>
+        <message>
+            <source>Enable Messages in Settings.</source>
+            <translation>请在设置中启用消息。</translation>
+        </message>
+        <message>
+            <source>Grant SMS permission on %1.</source>
+            <translation>请在%1上授予短信权限。</translation>
+        </message>
+        <message>
+            <source>Unable to load messages.</source>
+            <translation>无法加载消息。</translation>
+        </message>
+        <message>
+            <source>Replies are available while the notification is active on your phone</source>
+            <translation>手机上的通知处于活动状态时才能回复</translation>
+        </message>
+        <message>
+            <source>Update NectarLink on the phone to reply to a group</source>
+            <translation>更新手机上的 NectarLink 即可回复群组</translation>
+        </message>
+        <message>
+            <source>Text message</source>
+            <translation>短信</translation>
+        </message>
+        <message>
+            <source>Yesterday</source>
+            <translation>昨天</translation>
+        </message>
+        <message>
+            <source>Search conversations</source>
+            <translation>搜索会话</translation>
+        </message>
+        <message>
+            <source>New message</source>
+            <translation>新消息</translation>
+        </message>
+        <message>
+            <source>Try again</source>
+            <translation>重试</translation>
+        </message>
+        <message>
+            <source>No conversations match.</source>
+            <translation>没有匹配的会话。</translation>
+        </message>
+        <message>
+            <source>No conversations yet.</source>
+            <translation>暂无会话。</translation>
+        </message>
+        <message>
+            <source>Back to conversations</source>
+            <translation>返回会话列表</translation>
+        </message>
+        <message>
+            <source>Load older</source>
+            <translation>加载更早</translation>
+        </message>
+        <message>
+            <source>No mirrored messages yet</source>
+            <translation>暂无同步的消息</translation>
+        </message>
+        <message>
+            <source>No messages</source>
+            <translation>暂无消息</translation>
+        </message>
+        <message>
+            <source>Not sent</source>
+            <translation>未发送</translation>
+        </message>
+        <message>
+            <source>Voice message</source>
+            <translation>语音消息</translation>
+        </message>
+        <message>
+            <source>Reply in %1</source>
+            <translation>在%1中回复</translation>
+        </message>
+        <message>
+            <source>Send</source>
+            <translation>发送</translation>
+        </message>
+        <message>
+            <source>To</source>
+            <translation>收件人</translation>
+        </message>
+        <message>
+            <source>To: phone number</source>
+            <translation>收件人：手机号</translation>
+        </message>
+        <message>
+            <source>Sent through your phone&#x27;s SMS.</source>
+            <translation>通过手机的短信发送。</translation>
+        </message>
+    </context>
+    <context>
+        <name>WheelNotificationsPopup</name>
+        <message>
+            <source>No matching notifications</source>
+            <translation>没有匹配的通知</translation>
+        </message>
+        <message>
+            <source>Notification access is off</source>
+            <translation>通知使用权未开启</translation>
+        </message>
+        <message>
+            <source>Notifications are turned off</source>
+            <translation>通知已关闭</translation>
+        </message>
+        <message>
+            <source>No notifications yet</source>
+            <translation>暂无通知</translation>
+        </message>
+        <message>
+            <source>Clear the search to see your notifications.</source>
+            <translation>清除搜索以查看通知。</translation>
+        </message>
+        <message>
+            <source>Pair your phone to view and dismiss notifications here.</source>
+            <translation>配对手机即可在此查看和清除通知。</translation>
+        </message>
+        <message>
+            <source>Turn on Notification access in NectarLink on your phone to see alerts here.</source>
+            <translation>在手机上的 NectarLink 中开启通知使用权即可在此查看通知。</translation>
+        </message>
+        <message>
+            <source>Turn on Notifications for this phone in Settings.</source>
+            <translation>在设置中为此手机开启通知。</translation>
+        </message>
+        <message>
+            <source>New alerts from your phone appear here as they arrive.</source>
+            <translation>手机收到新通知后会显示在这里。</translation>
+        </message>
+        <message>
+            <source>Connect your phone to view notifications here.</source>
+            <translation>连接手机即可在此查看通知。</translation>
+        </message>
+        <message>
+            <source>Clear search</source>
+            <translation>清除搜索</translation>
+        </message>
+        <message>
+            <source>Search notifications</source>
+            <translation>搜索通知</translation>
+        </message>
+        <message>
+            <source>Resume pop-ups</source>
+            <translation>恢复弹窗</translation>
+        </message>
+        <message>
+            <source>Pause pop-ups</source>
+            <translation>暂停弹窗</translation>
+        </message>
+        <message>
+            <source>Clear all notifications</source>
+            <translation>清除全部通知</translation>
+        </message>
+        <message>
+            <source>Clear all notifications from %1? They will also be cleared on the phone.</source>
+            <translation>清除来自 %1 的全部通知？手机上的通知也会同步清除。</translation>
+        </message>
+        <message>
+            <source>Clear all notifications? They will also be cleared on your phone.</source>
+            <translation>清除全部通知？手机上的通知也会同步清除。</translation>
+        </message>
+        <message>
+            <source>Cancel</source>
+            <translation>取消</translation>
+        </message>
+        <message>
+            <source>Cancel clearing notifications</source>
+            <translation>取消清除通知</translation>
+        </message>
+        <message>
+            <source>Clear all</source>
+            <translation>全部清除</translation>
+        </message>
+        <message>
+            <source>Confirm clear all notifications</source>
+            <translation>确认清除全部通知</translation>
+        </message>
+        <message>
+            <source>Undo</source>
+            <translation>撤销</translation>
+        </message>
+        <message>
+            <source>Dismiss</source>
+            <translation>关闭</translation>
+        </message>
+        <message>
+            <source>Windows notifications are off.</source>
+            <translation>Windows 通知已关闭。</translation>
+        </message>
+        <message>
+            <source>Desktop notifications are off. Turn them on in your system&#x27;s notification settings.</source>
+            <translation>桌面通知已关闭。请在系统的通知设置中开启。</translation>
+        </message>
+        <message>
+            <source>Turn on</source>
+            <translation>启用</translation>
+        </message>
+    </context>
+    <context>
+        <name>WheelPopupSearch</name>
+        <message>
+            <source>Clear search</source>
+            <translation>清除搜索</translation>
+        </message>
+    </context>
+    <context>
+        <name>WheelPopupWindow</name>
+        <message>
+            <source>Notifications</source>
+            <translation>通知</translation>
+        </message>
+        <message>
+            <source>Messages</source>
+            <translation>消息</translation>
+        </message>
+        <message>
+            <source>Calls</source>
+            <translation>通话</translation>
+        </message>
+        <message>
+            <source>Apps</source>
+            <translation>应用</translation>
+        </message>
+        <message>
+            <source>Phone</source>
+            <translation>手机</translation>
+        </message>
+        <message>
+            <source>No phone selected</source>
+            <translation>未选择手机</translation>
+        </message>
+        <message>
+            <source>Close</source>
+            <translation>关闭</translation>
+        </message>
+    </context>
+    <context>
+        <name>TaskbarPage</name>
+        <message>
+            <source>Couldn&#x27;t refresh taskbar apps; showing the last successful list: %1</source>
+            <translation>无法刷新任务栏应用，正在显示上次成功读取的列表：%1</translation>
+        </message>
+        <message>
+            <source>Done.</source>
+            <translation>完成。</translation>
+        </message>
+        <message>
+            <source>Couldn&#x27;t open that app.</source>
+            <translation>无法打开该应用。</translation>
+        </message>
+        <message>
+            <source>Refresh taskbar apps</source>
+            <translation>刷新任务栏应用</translation>
+        </message>
+        <message>
+            <source>Taskbar apps aren&#x27;t available right now</source>
+            <translation>任务栏应用暂时不可用</translation>
+        </message>
+        <message>
+            <source>No taskbar apps</source>
+            <translation>没有任务栏应用</translation>
+        </message>
+        <message>
+            <source>Open this page from the connected wheel to read the taskbar.</source>
+            <translation>从已连接的轮盘打开此页以读取任务栏。</translation>
+        </message>
+        <message>
+            <source>Pin or open apps on the taskbar, then refresh.</source>
+            <translation>请在任务栏上固定或打开应用，然后刷新。</translation>
+        </message>
+        <message>
+            <source>Refresh</source>
+            <translation>刷新</translation>
+        </message>
+    </context>
+    <context>
+        <name>WheelSettingsPanel</name>
+        <message>
+            <source>%1 ms</source>
+            <translation>%1 毫秒</translation>
+        </message>
+        <message>
+            <source>%1 px</source>
+            <translation>%1 像素</translation>
+        </message>
+    </context>
 </TS>

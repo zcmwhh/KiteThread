@@ -52,6 +52,7 @@ pub mod shortcut;
 pub mod single_instance;
 pub mod smtc;
 pub mod sound;
+pub mod taskbar_widget;
 pub mod taskbar_apps;
 pub mod thumb_pipe;
 pub mod toast;
