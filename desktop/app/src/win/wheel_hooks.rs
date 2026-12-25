@@ -214,7 +214,7 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
         return call_next(code, wparam, lparam);
     }
     let data = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
-    if data.dwExtraInfo == SYNTHETIC_MARKER as _ {
+    if data.dwExtraInfo == SYNTHETIC_MARKER {
         return call_next(code, wparam, lparam);
     }
     let msg = wparam.0 as u32;

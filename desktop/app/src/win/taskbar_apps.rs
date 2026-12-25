@@ -204,7 +204,7 @@ pub fn list() -> Result<Vec<TaskbarApp>, String> {
             // SAFETY: COM property getters on a live element. A stale button's
             // error only skips that button.
             let automation_id =
-                unsafe { element.CurrentAutomationId() }.map(|id| id.to_string()).unwrap_or_default();
+                unsafe { element.CurrentAutomationId() }.map(|id| id.display().to_string()).unwrap_or_default();
             let Some(prefix) = automation_id.get(..6) else { continue };
             if !prefix.eq_ignore_ascii_case("Appid:") {
                 continue;
@@ -213,7 +213,9 @@ pub fn list() -> Result<Vec<TaskbarApp>, String> {
             if app_id.is_empty() || !seen.insert(app_id.to_lowercase()) {
                 continue;
             }
-            let name = unsafe { element.CurrentName() }.map(|name| name.to_string()).unwrap_or_default();
+            let name = unsafe { element.CurrentName() }
+                .map(|name| name.display().to_string())
+                .unwrap_or_default();
             raw.push((app_id.to_owned(), name));
         }
 
