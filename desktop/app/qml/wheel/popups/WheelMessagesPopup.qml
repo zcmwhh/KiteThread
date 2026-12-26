@@ -747,6 +747,12 @@ Item {
                 enabled: root.canSendReply
                 onClicked: root.sendReply()
             }
+
+            // Same in-place "sending" spinner the main page shows.
+            Spinner {
+                anchors.centerIn: sendButton
+                visible: Messages.sending
+            }
         }
     }
 
@@ -878,6 +884,11 @@ Item {
                     text: qsTr("Send")
                     enabled: root.canSendNew
                     onClicked: root.sendNew()
+                }
+
+                Spinner {
+                    anchors.centerIn: sendNewButton
+                    visible: Messages.sending
                 }
             }
 

@@ -11,6 +11,9 @@ test("defaults expose the built-in catalogue with phone first and locked", () =>
     assert.equal(s.radius, 252);
     assert.equal(s.mode, "screen");
     assert.deepEqual(Store.enabledPageIds(s), ["phone", "taskbar", "shortcuts"]);
+    assert.deepEqual(s.pages.map((p) => p.id), ["phone", "taskbar", "shortcuts", "toggles", "actions"]);
+    assert.equal(s.pages.find((p) => p.id === "toggles").enabled, false);
+    assert.equal(s.pages.find((p) => p.id === "actions").enabled, false);
     assert.equal(s.pages[0].id, "phone");
     assert.equal(s.pages[0].locked, true);
 });
@@ -44,7 +47,7 @@ test("unknown or duplicate pages are dropped and phone is pinned first", () => {
         { id: "shortcuts" }, { id: "evil" }, { id: "phone", enabled: false },
         { id: "shortcuts", enabled: false }, { id: "taskbar", enabled: false }
     ]);
-    assert.deepEqual(pages.map((p) => p.id), ["phone", "shortcuts", "taskbar"]);
+    assert.deepEqual(pages.map((p) => p.id), ["phone", "shortcuts", "taskbar", "toggles", "actions"]);
     assert.equal(pages[0].enabled, true);
     assert.equal(pages[1].enabled, true);
     assert.equal(pages[2].enabled, false);
@@ -61,13 +64,13 @@ test("setPageEnabled cannot disable the locked phone page", () => {
 test("movePage keeps phone first and clamps to the end", () => {
     let s = Store.defaults();
     s = Store.movePage(s, "phone", 2);
-    assert.deepEqual(s.pages.map((p) => p.id), ["phone", "taskbar", "shortcuts"]);
+    assert.deepEqual(s.pages.map((p) => p.id), ["phone", "taskbar", "shortcuts", "toggles", "actions"]);
     s = Store.movePage(s, "shortcuts", 0);
-    assert.deepEqual(s.pages.map((p) => p.id), ["phone", "shortcuts", "taskbar"]);
+    assert.deepEqual(s.pages.map((p) => p.id), ["phone", "shortcuts", "taskbar", "toggles", "actions"]);
     s = Store.movePage(s, "shortcuts", 99);
-    assert.deepEqual(s.pages.map((p) => p.id), ["phone", "taskbar", "shortcuts"]);
+    assert.deepEqual(s.pages.map((p) => p.id), ["phone", "taskbar", "toggles", "actions", "shortcuts"]);
     s = Store.movePage(s, "nope", 1);
-    assert.deepEqual(s.pages.map((p) => p.id), ["phone", "taskbar", "shortcuts"]);
+    assert.deepEqual(s.pages.map((p) => p.id), ["phone", "taskbar", "toggles", "actions", "shortcuts"]);
 });
 
 test("withChanges applies a patch and serializes a valid round trip", () => {
@@ -76,7 +79,7 @@ test("withChanges applies a patch and serializes a valid round trip", () => {
     assert.equal(s.mode, "cursor");
     const raw = Store.serialize(s);
     const parsed = Store.parse(raw).settings;
-    assert.deepEqual(parsed.pages.map((p) => p.id), ["phone", "taskbar", "shortcuts"]);
+    assert.deepEqual(parsed.pages.map((p) => p.id), ["phone", "taskbar", "shortcuts", "toggles", "actions"]);
     assert.equal(parsed.holdThresholdMs, 340);
     assert.equal(parsed.mode, "cursor");
 });
@@ -86,6 +89,6 @@ test("withPages accepts panel-style descriptors and enforces the catalogue", () 
         { id: "shortcuts", enabled: true, locked: false }, { id: "evil", enabled: true },
         { id: "taskbar", enabled: false, locked: false }, { id: "phone", enabled: true, locked: true }
     ]);
-    assert.deepEqual(s.pages.map((p) => p.id), ["phone", "shortcuts", "taskbar"]);
+    assert.deepEqual(s.pages.map((p) => p.id), ["phone", "shortcuts", "taskbar", "toggles", "actions"]);
     assert.deepEqual(Store.enabledPageIds(s), ["phone", "shortcuts"]);
 });

@@ -148,6 +148,94 @@ QtObject {
         }
     }
 
+    // Parsed phone toggle snapshot ({ dnd, flashlight, wifi, bluetooth, location })
+    // or null when no phone is connected / it has not reported yet.
+    function phoneToggleState() {
+        try {
+            if (typeof AppController.phoneToggles !== "function" || !session.deviceId)
+                return null
+            const raw = AppController.phoneToggles(session.deviceId)
+            if (!raw || raw.length === 0)
+                return null
+            return JSON.parse(raw)
+        } catch (e) {
+            return null
+        }
+    }
+
+    // Existing AppController phone Toggle ids (see HomePage's quick toggles).
+    function toggleNames() {
+        return ["dnd", "flashlight", "wifi", "bluetooth", "location"]
+    }
+
+    function toggleLabel(name) {
+        if (name === "dnd") return qsTr("勿扰")
+        if (name === "flashlight") return qsTr("手电筒")
+        if (name === "wifi") return qsTr("Wi‑Fi")
+        if (name === "bluetooth") return qsTr("蓝牙")
+        if (name === "location") return qsTr("定位")
+        return name
+    }
+
+    function toggleIcon(name) {
+        if (name === "dnd") return "moon"
+        if (name === "flashlight") return "flashlight"
+        if (name === "wifi") return "wifi"
+        if (name === "bluetooth") return "bluetooth"
+        if (name === "location") return "location"
+        return "bolt"
+    }
+
+    function toggleIsOn(state, name) {
+        if (!state)
+            return false
+        if (name === "flashlight") return state.flashlight === true
+        if (name === "bluetooth") return Boolean(state.bluetooth)
+        if (name === "wifi") return Boolean(state.wifi)
+        if (name === "location") return state.location === true
+        if (name === "dnd") return Boolean(state.dnd)
+        return false
+    }
+
+    function togglesPage() {
+        if (!session.deviceId) {
+            return {
+                id: "toggles", title: qsTr("手机快捷开关"), items: [], empty: true,
+                emptyTitle: qsTr("未连接手机"),
+                emptyHint: qsTr("配对并连接手机后即可使用这些开关")
+            }
+        }
+        const state = session.phoneToggleState()
+        const items = []
+        const names = session.toggleNames()
+        for (let i = 0; i < names.length; i++) {
+            const name = names[i]
+            items.push({
+                id: name,
+                label: session.toggleLabel(name),
+                icon: session.toggleIcon(name),
+                kind: "action",
+                subtitle: session.toggleIsOn(state, name) ? qsTr("当前：开") : qsTr("当前：关")
+            })
+        }
+        return { id: "toggles", title: qsTr("手机快捷开关"), items: items }
+    }
+
+    function actionsPage() {
+        return {
+            id: "actions",
+            title: qsTr("常用操作"),
+            items: [
+                { id: "clipboard-send", label: qsTr("发送剪贴板到手机"), icon: "clipboard",
+                  kind: "action", subtitle: qsTr("把本机剪贴板内容发送到当前手机") },
+                { id: "notifications-pause", label: qsTr("暂停/恢复手机通知"), icon: "bell",
+                  kind: "action", subtitle: qsTr("暂停或恢复弹出手机通知") },
+                { id: "sync", label: qsTr("立即同步手机"), icon: "bolt",
+                  kind: "action", subtitle: qsTr("重新连接并同步已配对的手机") }
+            ]
+        }
+    }
+
     function buildPages() {
         session.reloadSettings()
         session.reloadShortcuts()
@@ -160,6 +248,10 @@ QtObject {
                 pages.push(taskbarPage())
             else if (ids[i] === "shortcuts")
                 pages.push(shortcutsPage())
+            else if (ids[i] === "toggles")
+                pages.push(togglesPage())
+            else if (ids[i] === "actions")
+                pages.push(actionsPage())
         }
         return pages
     }
@@ -345,6 +437,32 @@ QtObject {
             const result = ShortcutStore.launch(String(itemId), session.shortcutItems, AppController)
             if (!result.ok)
                 console.warn("WheelSession: shortcut launch failed:", result.message)
+            return
+        }
+        if (pageId === "toggles") {
+            if (!session.deviceId) {
+                console.warn("WheelSession: phone toggle needs a connected phone")
+                return
+            }
+            const name = String(itemId)
+            const state = session.phoneToggleState()
+            const nowOn = session.toggleIsOn(state, name)
+            AppController.setPhoneToggle(session.deviceId, name, String(!nowOn))
+            return
+        }
+        if (pageId === "actions") {
+            const actionId = String(itemId)
+            if (actionId === "clipboard-send") {
+                if (!session.deviceId) {
+                    console.warn("WheelSession: send clipboard needs a connected phone")
+                    return
+                }
+                AppController.sendClipboard(session.deviceId)
+            } else if (actionId === "notifications-pause") {
+                AppController.toggleNotificationsPaused()
+            } else if (actionId === "sync") {
+                AppController.syncNow()
+            }
             return
         }
     }

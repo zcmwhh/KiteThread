@@ -22,18 +22,29 @@ var TRIGGER_KEYS = ["CapsLock", "RightAlt", "F8", "F9", "F10", "MiddleMouse", "X
 
 // The registry of pages this build knows how to draw without loading code by
 // id. Entries are copied whenever they enter a settings object.
+// `defaultEnabled: false` marks a module added after the first release: it is
+// appended to an older saved list switched OFF, so enabling it is a choice and
+// existing users see no change until they turn it on.
 var PAGE_CATALOG = [
     {
-        id: "phone", title: "手机功能", icon: "phone", locked: true,
+        id: "phone", title: "手机功能", icon: "phone", locked: true, defaultEnabled: true,
         subtitle: "通知、消息、通话、应用"
     },
     {
-        id: "taskbar", title: "任务栏应用", icon: "apps", locked: false,
+        id: "taskbar", title: "任务栏应用", icon: "apps", locked: false, defaultEnabled: true,
         subtitle: "任务栏中固定和运行中的应用"
     },
     {
-        id: "shortcuts", title: "系统快捷方式", icon: "bolt", locked: false,
+        id: "shortcuts", title: "系统快捷方式", icon: "bolt", locked: false, defaultEnabled: true,
         subtitle: "自定义的系统快捷方式（最多 24 项）"
+    },
+    {
+        id: "toggles", title: "手机快捷开关", icon: "flashlight", locked: false, defaultEnabled: false,
+        subtitle: "勿扰、手电筒、Wi‑Fi、蓝牙与定位"
+    },
+    {
+        id: "actions", title: "常用操作", icon: "copy", locked: false, defaultEnabled: false,
+        subtitle: "发送剪贴板、暂停通知、立即同步"
     }
 ];
 
@@ -56,7 +67,7 @@ function cloneCatalogPage(id) {
                 subtitle: PAGE_CATALOG[i].subtitle,
                 icon: PAGE_CATALOG[i].icon,
                 locked: PAGE_CATALOG[i].locked,
-                enabled: true
+                enabled: PAGE_CATALOG[i].defaultEnabled !== false
             };
         }
     }

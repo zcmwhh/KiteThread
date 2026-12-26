@@ -8,6 +8,7 @@
 
 
 #include <streams.h>
+#include <algorithm>
 #include <limits.h>
 
 #ifdef DXMPERF
@@ -379,7 +380,7 @@ HRESULT CBaseReferenceClock::SetDefaultTimerResolution(
         DWORD dwMinResolution = (TIMERR_NOERROR == timeGetDevCaps(&tc, sizeof(tc)))
                             ? tc.wPeriodMin
                             : 1;
-        DWORD dwResolution = std::max( dwMinResolution, DWORD(timerResolution / 10000) );
+        DWORD dwResolution = (std::max)( dwMinResolution, DWORD(timerResolution / 10000) );
         if( dwResolution != m_TimerResolution ) {
             timeEndPeriod(m_TimerResolution);
             m_TimerResolution = dwResolution;

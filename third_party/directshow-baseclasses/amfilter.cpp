@@ -28,6 +28,7 @@
 //=====================================================================
 
 #include <streams.h>
+#include <algorithm>
 #include <strsafe.h>
 
 #ifdef DXMPERF

@@ -25406,6 +25406,18 @@ What it needs
             <source>Off</source>
             <translation>已关闭</translation>
         </message>
+        <message>
+            <source>Pinned</source>
+            <translation>已固定</translation>
+        </message>
+        <message>
+            <source>Recent</source>
+            <translation>最近使用</translation>
+        </message>
+        <message>
+            <source>All apps</source>
+            <translation>全部应用</translation>
+        </message>
     </context>
     <context>
         <name>WheelCallsPopup</name>
@@ -25810,6 +25822,38 @@ What it needs
         <message>
             <source>Turn on</source>
             <translation>启用</translation>
+        </message>
+        <message>
+            <source>No recent notifications.</source>
+            <translation>暂无最近的通知。</translation>
+        </message>
+        <message>
+            <source>Notification history (last 24 hours)</source>
+            <translation>通知历史（最近 24 小时）</translation>
+        </message>
+        <message>
+            <source>Back to notifications</source>
+            <translation>返回通知</translation>
+        </message>
+        <message>
+            <source>Notification history</source>
+            <translation>通知历史</translation>
+        </message>
+        <message>
+            <source>Clear history</source>
+            <translation>清除历史</translation>
+        </message>
+        <message>
+            <source>Dismissed notifications from the last 24 hours.</source>
+            <translation>最近 24 小时内已忽略的通知。</translation>
+        </message>
+        <message>
+            <source>Search notification history</source>
+            <translation>搜索通知历史</translation>
+        </message>
+        <message>
+            <source>Nothing matches “%1”.</source>
+            <translation>没有与“%1”匹配的内容。</translation>
         </message>
     </context>
     <context>

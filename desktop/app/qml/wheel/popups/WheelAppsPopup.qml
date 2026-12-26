@@ -16,6 +16,8 @@ Item {
     property string deviceId: ""
     property string deviceName: ""
     property string hint: ""
+    // The phone whose app list Mirror had open before us (shared singleton).
+    property string _restoreAppsDevice: ""
 
     function takeInitialFocus() {
         if (root.mainShown)
@@ -54,6 +56,24 @@ Item {
     }
 
     function appKey(app) { return app ? (app.key || app.pkg || "") : "" }
+
+    // Pinned (#477) and recent apps, the same data AppsPage shows above the
+    // full list: pins from Preferences, recents from the Mirror bridge.
+    readonly property var pinnedPkgs: {
+        Preferences.pinsRevision
+        try { return JSON.parse(Preferences.pinnedApps(root.deviceId)) } catch (e) { return [] }
+    }
+    readonly property var pinned: root.pinnedPkgs
+        .map(k => root.apps.find(a => root.appKey(a) === k))
+        .filter(a => a !== undefined)
+    readonly property var recent: {
+        if (Mirror.appsDevice !== root.deviceId)
+            return []
+        try { return JSON.parse(Mirror.recentApps) } catch (e) { return [] }
+    }
+    readonly property bool showSections: root.query.length === 0 && root.loadState === "ready"
+        && (root.pinned.length > 0 || root.recent.length > 0)
+    readonly property int gridCellWidth: Math.floor(width / Math.max(1, Math.floor(width / 116)))
 
     readonly property string query: search.text.trim()
     readonly property var shown: query.length === 0 ? apps
@@ -108,7 +128,16 @@ Item {
     }
     onAvailableChanged: loadIfNeeded()
     onHintChanged: if (hint.length > 0) hintTimer.restart()
-    Component.onCompleted: loadIfNeeded()
+    Component.onCompleted: {
+        // Mirror.loadApps() switches a shared singleton; remember what it was
+        // so closing the popup leaves the main window's Apps page as we found it.
+        root._restoreAppsDevice = Mirror.appsDevice
+        loadIfNeeded()
+    }
+    Component.onDestruction: {
+        if (root._restoreAppsDevice.length > 0 && root._restoreAppsDevice !== root.deviceId)
+            Mirror.loadApps(root._restoreAppsDevice)
+    }
 
     Timer {
         id: hintTimer
@@ -255,124 +284,198 @@ Item {
                 onActionRequested: root.reload()
             }
 
+            // Pinned / Recent, above the full grid (same data and wording as
+            // AppsPage). Only while the search is empty.
+            Column {
+                id: sections
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                spacing: 6
+                visible: root.showSections
+                // Collapse fully when hidden so the grid starts at the top.
+                height: visible ? implicitHeight : 0
+
+                Txt {
+                    width: parent.width
+                    visible: root.pinned.length > 0
+                    role: "label"
+                    muted: true
+                    text: qsTr("Pinned")
+                }
+
+                Flow {
+                    width: parent.width
+                    visible: root.pinned.length > 0
+                    Repeater {
+                        model: root.pinned
+                        delegate: AppCell {
+                            required property var modelData
+                            app: modelData
+                            width: root.gridCellWidth
+                        }
+                    }
+                }
+
+                Txt {
+                    width: parent.width
+                    visible: root.recent.length > 0
+                    role: "label"
+                    muted: true
+                    text: qsTr("Recent")
+                }
+
+                Row {
+                    width: parent.width
+                    visible: root.recent.length > 0
+                    clip: true
+                    Repeater {
+                        model: root.recent
+                        delegate: AppCell {
+                            required property var modelData
+                            app: modelData
+                            width: root.gridCellWidth
+                        }
+                    }
+                }
+
+                Txt {
+                    width: parent.width
+                    visible: root.showSections
+                    role: "label"
+                    muted: true
+                    text: qsTr("All apps")
+                }
+            }
+
             ScrollRail { flick: grid; visible: grid.visible }
 
             GridView {
                 id: grid
-                anchors.fill: parent
+                anchors.top: sections.bottom
+                anchors.topMargin: root.showSections ? 8 : 0
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
                 visible: root.loadState === "ready" && root.shown.length > 0
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 reuseItems: true
                 cacheBuffer: 400
-                cellWidth: Math.floor(width / Math.max(1, Math.floor(width / 116)))
+                cellWidth: root.gridCellWidth
                 cellHeight: 104
                 model: root.shown
 
-                delegate: Item {
-                    id: cell
+                delegate: AppCell {
                     required property var modelData
-                    readonly property var app: modelData
-                    readonly property bool isOpen: root.openPkgs[root.appKey(app)] === true
-                    readonly property bool isOff: app.off === true
-                    readonly property string profileLabel: app.profileKind === "work"
-                        ? qsTr("%1 (Work)").arg(app.label || "")
-                        : (app.profileKind === "clone" || app.cloned === true
-                            ? qsTr("%1 (Clone)").arg(app.label || "") : (app.label || ""))
-
+                    app: modelData
                     width: grid.cellWidth
-                    height: grid.cellHeight
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: isOff ? qsTr("%1, turned off").arg(app.label || "")
-                        : isOpen ? qsTr("%1, open").arg(app.label || "") : profileLabel
-                    Accessible.onPressAction: root.activate(cell.app)
-                    Keys.onReturnPressed: root.activate(cell.app)
-                    Keys.onEnterPressed: root.activate(cell.app)
-                    Keys.onSpacePressed: root.activate(cell.app)
-
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: 4
-                        radius: Theme.radiusMd
-                        color: Theme.surfaceContent
-                        opacity: tap.pressed ? 0.12 : (hover.hovered ? 0.06 : 0)
-                    }
-
-                    Rectangle {
-                        anchors.fill: parent
-                        anchors.margins: 4
-                        radius: Theme.radiusMd
-                        color: "transparent"
-                        border.width: Theme.focusVisible(cell) ? 2 : 0
-                        border.color: Theme.primary
-                    }
-
-                    Column {
-                        anchors.centerIn: parent
-                        width: parent.width - 12
-                        spacing: cell.isOff ? 6 : 8
-
-                        Item {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: 44
-                            height: 44
-                            opacity: cell.isOff ? 0.45 : 1
-
-                            Image {
-                                id: icon
-                                anchors.fill: parent
-                                source: cell.app.icon || ""
-                                sourceSize: Qt.size(88, 88)
-                                asynchronous: true
-                                smooth: true
-                                mipmap: true
-                                visible: status === Image.Ready
-                            }
-
-                            Avatar {
-                                anchors.fill: parent
-                                visible: icon.status !== Image.Ready
-                                name: cell.app.label || ""
-                            }
-
-                            Rectangle {
-                                visible: cell.isOpen
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                anchors.top: parent.bottom
-                                anchors.topMargin: 3
-                                width: 6
-                                height: 6
-                                radius: 3
-                                color: Theme.primary
-                            }
-                        }
-
-                        Txt {
-                            width: parent.width
-                            horizontalAlignment: Text.AlignHCenter
-                            role: "bodySmall"
-                            text: cell.app.label || ""
-                            elide: Text.ElideRight
-                            maximumLineCount: cell.isOff ? 1 : 2
-                            wrapMode: Text.WordWrap
-                            muted: cell.isOff
-                        }
-
-                        Txt {
-                            width: parent.width
-                            visible: cell.isOff
-                            horizontalAlignment: Text.AlignHCenter
-                            role: "caption"
-                            muted: true
-                            text: qsTr("Off")
-                        }
-                    }
-
-                    HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { id: tap; onTapped: root.activate(cell.app) }
                 }
             }
         }
+    }
+
+    // One app, same look as the full page's AppCell (icon or Avatar fallback,
+    // open marker, Off tag). Used both in the grid and in Pinned/Recent.
+    component AppCell: Item {
+        id: cell
+        property var app: ({})
+        readonly property bool isOpen: root.openPkgs[root.appKey(app)] === true
+        readonly property bool isOff: app.off === true
+        readonly property string profileLabel: app.profileKind === "work"
+            ? qsTr("%1 (Work)").arg(app.label || "")
+            : (app.profileKind === "clone" || app.cloned === true
+                ? qsTr("%1 (Clone)").arg(app.label || "") : (app.label || ""))
+
+        height: grid.cellHeight
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: isOff ? qsTr("%1, turned off").arg(app.label || "")
+            : isOpen ? qsTr("%1, open").arg(app.label || "") : profileLabel
+        Accessible.onPressAction: root.activate(cell.app)
+        Keys.onReturnPressed: root.activate(cell.app)
+        Keys.onEnterPressed: root.activate(cell.app)
+        Keys.onSpacePressed: root.activate(cell.app)
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 4
+            radius: Theme.radiusMd
+            color: Theme.surfaceContent
+            opacity: tap.pressed ? 0.12 : (hover.hovered ? 0.06 : 0)
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 4
+            radius: Theme.radiusMd
+            color: "transparent"
+            border.width: Theme.focusVisible(cell) ? 2 : 0
+            border.color: Theme.primary
+        }
+
+        Column {
+            anchors.centerIn: parent
+            width: parent.width - 12
+            spacing: cell.isOff ? 6 : 8
+
+            Item {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 44
+                height: 44
+                opacity: cell.isOff ? 0.45 : 1
+
+                Image {
+                    id: icon
+                    anchors.fill: parent
+                    source: cell.app.icon || ""
+                    sourceSize: Qt.size(88, 88)
+                    asynchronous: true
+                    smooth: true
+                    mipmap: true
+                    visible: status === Image.Ready
+                }
+
+                Avatar {
+                    anchors.fill: parent
+                    visible: icon.status !== Image.Ready
+                    name: cell.app.label || ""
+                }
+
+                Rectangle {
+                    visible: cell.isOpen
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: parent.bottom
+                    anchors.topMargin: 3
+                    width: 6
+                    height: 6
+                    radius: 3
+                    color: Theme.primary
+                }
+            }
+
+            Txt {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                role: "bodySmall"
+                text: cell.app.label || ""
+                elide: Text.ElideRight
+                maximumLineCount: cell.isOff ? 1 : 2
+                wrapMode: Text.WordWrap
+                muted: cell.isOff
+            }
+
+            Txt {
+                width: parent.width
+                visible: cell.isOff
+                horizontalAlignment: Text.AlignHCenter
+                role: "caption"
+                muted: true
+                text: qsTr("Off")
+            }
+        }
+
+        HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+        TapHandler { id: tap; onTapped: root.activate(cell.app) }
     }
 }

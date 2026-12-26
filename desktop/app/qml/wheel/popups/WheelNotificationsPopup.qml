@@ -23,6 +23,10 @@ Item {
     property string deviceName: ""
 
     function takeInitialFocus() {
+        if (root.showingHistory) {
+            historySearch.focusInput()
+            return
+        }
         if (!root.noDevice)
             search.focusInput()
     }
@@ -58,6 +62,53 @@ Item {
     readonly property string feedDevice: root.deviceId.length > 0 ? root.deviceId : "__wheel_no_device__"
 
     property bool confirmClearAll: false
+    // The compact "history" view (notifications dismissed in the last 24h)
+    // shown over the live list; it never leaves this popup.
+    property bool showingHistory: false
+
+    readonly property bool historyEntryVisible: NotificationList.historyEnabled
+        && NotificationHistory.count > 0
+
+    function openHistory() {
+        root.showingHistory = true
+        historySearch.text = ""
+        Qt.callLater(root.updateHistoryEmpty)
+    }
+    function closeHistory() {
+        root.showingHistory = false
+        if (!root.noDevice)
+            Qt.callLater(() => search.focusInput())
+    }
+    // Same simple, case-insensitive search as the home page's history sheet.
+    function historyMatches(appName, title, text, sub) {
+        const q = historySearch.text.trim().toLowerCase()
+        if (q.length === 0)
+            return true
+        return (String(appName) + " " + String(title) + " " + String(text) + " " + String(sub))
+            .toLowerCase().indexOf(q) >= 0
+    }
+    function updateHistoryEmpty() {
+        if (!root.showingHistory || !historyEmpty)
+            return
+        let any = false
+        for (let i = 0; i < historyRepeater.count; i++) {
+            const item = historyRepeater.itemAt(i)
+            if (item && item.visible) {
+                any = true
+                break
+            }
+        }
+        if (any) {
+            historyEmpty.text = ""
+            return
+        }
+        if (NotificationHistory.count === 0)
+            historyEmpty.text = qsTr("No recent notifications.")
+        else if (historySearch.text.trim().length > 0)
+            historyEmpty.text = qsTr("Nothing matches “%1”.").arg(historySearch.text.trim())
+        else
+            historyEmpty.text = qsTr("No recent notifications.")
+    }
 
     function canOpenAppFor(devId, app) {
         if (!app || app.length === 0 || !devId || devId.length === 0 || AppController.capsRevision < 0)
@@ -112,7 +163,10 @@ Item {
         }
     }
     onQueryChanged: confirmClearAll = false
-    onDeviceIdChanged: confirmClearAll = false
+    onDeviceIdChanged: {
+        confirmClearAll = false
+        showingHistory = false
+    }
 
     Timer {
         id: feedClock
@@ -131,6 +185,15 @@ Item {
         onTriggered: feed.clearUndo()
     }
 
+    Connections {
+        target: NotificationHistory
+        function onCountChanged() {
+            if (root.showingHistory)
+                Qt.callLater(root.updateHistoryEmpty)
+        }
+    }
+    onShowingHistoryChanged: if (showingHistory) Qt.callLater(root.updateHistoryEmpty)
+
     Column {
         id: topArea
         anchors.top: parent.top
@@ -138,7 +201,7 @@ Item {
         anchors.right: parent.right
         spacing: 8
 
-        // ---- search · pause pop-ups · clear all ----
+        // ---- search · history · pause pop-ups · clear all ----
         Row {
             id: toolbar
             width: parent.width
@@ -150,10 +213,21 @@ Item {
                 id: search
                 height: 36
                 width: parent.width
+                    - (historyButton.visible ? historyButton.width + parent.spacing : 0)
                     - (pauseButton.visible ? pauseButton.width + parent.spacing : 0)
                     - (clearButton.visible ? clearButton.width + parent.spacing : 0)
                 placeholder: qsTr("Search notifications")
                 accessibleName: qsTr("Search notifications")
+            }
+
+            IconButton {
+                id: historyButton
+                width: 36
+                height: 36
+                iconPath: Icons.history
+                label: qsTr("Notification history (last 24 hours)")
+                visible: root.historyEntryVisible
+                onClicked: root.openHistory()
             }
 
             IconButton {
@@ -390,6 +464,144 @@ Item {
             feature: root.noDevice ? ({}) : root.feature
             actionText: root.emptyAction
             onActionRequested: root.runEmptyAction()
+        }
+    }
+
+    // ---- History: dismissed notifications from the last 24 hours ----
+    // Same backend the home page's history sheet uses (NotificationHistory +
+    // NotificationList.historyEnabled / clearHistory), kept inside the popup so
+    // it never navigates or opens the main window.
+    Rectangle {
+        id: historyView
+        anchors.fill: parent
+        z: 20
+        visible: root.showingHistory
+        color: Theme.surface
+
+        // Absorb clicks so the live-list toolbar behind cannot be used by
+        // accident while the history view is open.
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+        }
+
+        Column {
+            id: historyTop
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            spacing: 8
+
+            Item {
+                width: parent.width
+                height: 40
+
+                IconButton {
+                    id: historyBack
+                    anchors.left: parent.left
+                    anchors.leftMargin: -6
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 34
+                    height: 34
+                    iconPath: Icons.back
+                    label: qsTr("Back to notifications")
+                    onClicked: root.closeHistory()
+                }
+
+                Txt {
+                    anchors.left: historyBack.right
+                    anchors.leftMargin: 4
+                    anchors.right: clearHistoryButton.visible ? clearHistoryButton.left : parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    role: "title"
+                    elide: Text.ElideRight
+                    text: qsTr("Notification history")
+                }
+
+                Button {
+                    id: clearHistoryButton
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    variant: "text"
+                    size: "sm"
+                    text: qsTr("Clear history")
+                    visible: NotificationHistory.count > 0
+                    onClicked: NotificationList.clearHistory()
+                }
+            }
+
+            Txt {
+                width: parent.width
+                role: "bodySmall"
+                muted: true
+                wrapMode: Text.WordWrap
+                text: qsTr("Dismissed notifications from the last 24 hours.")
+            }
+
+            WheelPopupSearch {
+                id: historySearch
+                width: parent.width
+                height: 36
+                placeholder: qsTr("Search notification history")
+                accessibleName: qsTr("Search notification history")
+                onTextChanged: Qt.callLater(root.updateHistoryEmpty)
+            }
+        }
+
+        Item {
+            id: historyBody
+            anchors.top: historyTop.bottom
+            anchors.topMargin: 8
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+
+            ScrollRail { flick: historyFlick; visible: historyFlick.visible }
+
+            Flickable {
+                id: historyFlick
+                anchors.fill: parent
+                visible: NotificationHistory.count > 0
+                contentWidth: width
+                contentHeight: historyColumn.height
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+
+                Column {
+                    id: historyColumn
+                    width: historyFlick.width
+                    spacing: 2
+
+                    Repeater {
+                        id: historyRepeater
+                        model: root.showingHistory ? NotificationHistory : null
+
+                        delegate: HistoryItem {
+                            required property string deviceId
+                            required property string app
+                            width: historyColumn.width
+                            visible: root.historyMatches(appName, title, text, sub)
+                            canOpenApp: app.length > 0 && AppController.capsRevision >= 0
+                                && AppController.featureState(deviceId, "mirroring.app_windows").state === "available"
+                            onOpenAppRequested: Mirror.startApp(deviceId, app,
+                                appName.length > 0 ? appName : app)
+                        }
+                    }
+                }
+            }
+
+            Txt {
+                id: historyEmpty
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 24, 320)
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                role: "body"
+                muted: true
+                visible: text.length > 0
+                text: ""
+            }
         }
     }
 

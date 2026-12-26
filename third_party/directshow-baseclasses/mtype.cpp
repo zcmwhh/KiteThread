@@ -13,6 +13,7 @@
 // in the streams IDL file, but also has (non-virtual) functions
 
 #include <streams.h>
+#include <algorithm>
 #include <mmreg.h>
 
 CMediaType::~CMediaType(){
@@ -280,7 +281,7 @@ CMediaType::ReallocFormatBuffer(ULONG length)
 
     if (cbFormat != 0) {
         ASSERT(pbFormat);
-        memcpy(pNewFormat,pbFormat,std::min(length,cbFormat));
+        memcpy(pNewFormat,pbFormat,(std::min)(length,cbFormat));
         CoTaskMemFree((PVOID)pbFormat);
     }
 

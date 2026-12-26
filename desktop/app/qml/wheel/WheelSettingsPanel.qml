@@ -151,6 +151,10 @@ Column {
             return qsTr("任务栏应用")
         if (id === "shortcuts")
             return qsTr("系统快捷方式")
+        if (id === "toggles")
+            return qsTr("手机快捷开关")
+        if (id === "actions")
+            return qsTr("常用操作")
         return id.length > 0 ? id : qsTr("页面")
     }
 
@@ -174,6 +178,10 @@ Column {
             return Icons.apps
         if (id === "shortcuts")
             return Icons.terminal
+        if (id === "toggles")
+            return Icons.flashlight
+        if (id === "actions")
+            return Icons.copy
         return Icons.apps
     }
 
@@ -187,6 +195,10 @@ Column {
             return qsTr("固定或正在运行的任务栏应用")
         if (id === "shortcuts")
             return qsTr("你自己添加的系统快捷方式")
+        if (id === "toggles")
+            return qsTr("勿扰、手电筒、Wi‑Fi、蓝牙与定位")
+        if (id === "actions")
+            return qsTr("发送剪贴板、暂停通知、立即同步")
         return ""
     }
 
