@@ -288,3 +288,41 @@ node --test desktop/app/tests/wheel-core.test.cjs desktop/app/tests/taskbar-shor
   “管理系统快捷方式”，不再有独立快捷轮盘入口。最终构建中触发键切换、
   跟随鼠标实际选向、快捷方式增删、任务栏真实图标与通知弹窗拨号盘仍未
   逐项手测，需要用户空闲时确认。
+
+## 2026-12-26 阶段四：MSVC Release 与本地安装包
+
+- 官方 MSVC 工具链：`D:\VSBuildTools`（VS Build Tools 2022 17.14.47，
+  VCTools 工作负载 + Windows SDK，安装退出码 0）；Qt 6.12.0 `msvc2022_64`
+  从清华镜像下载并解压到 `D:\hbtools\qt\6.12.0\msvc2022_64`；NSIS 3.13
+  解压到 `D:\hbtools\nsis`。Rust 使用已安装的
+  `stable-x86_64-pc-windows-msvc`（通过 `RUSTUP_TOOLCHAIN` 覆盖仓库固定的
+  1.100.0，避免额外下载）。
+- MSVC release 首次试构建发现 MinGW 兼容补丁在 MSVC 下缺少
+  `<algorithm>` 且 `std::min/max` 被 Windows 的 min/max 宏展开；已给
+  `amfilter.cpp`/`mtype.cpp`/`refclock.cpp` 加 include 并把非模板调用写为
+  `(std::min)(...)` / `(std::max)(...)`。修复后 `cargo build --release
+  --locked -p nectarlink-desktop` 与 `scripts/package.ps1` 均退出 0。
+- 发布产物（代码提交 `aa2324d`）：
+  - `target/package/Nectarlink-0.1.7-x64-setup.exe`（37.8 MB，NSIS，未签名）
+  - `target/package/Nectarlink/`（156.9 MB，windeployqt + Qt 运行时 +
+    VC runtime + 多语言 qm + vcam/credprov/shellmenu/thumbprov/agent）
+  - 工作区稳定副本：`dist/Nectarlink-0.1.7-x64-setup.exe`、
+    `fork-release/Nectarlink/`、`fork-release/RELEASE-NOTES.md`、
+    `启动-fork-release版.cmd`。
+- Release 冒烟（stable portable 副本，`--minimized`，手机在线）：启动成功、
+  `qml.log` 无新错误；从托盘左键打开的手机面板包含真实通知和
+  “通知历史（最近 24 小时）”入口，快捷入口模块可从 `phone-panel.json`
+  恢复。轻量模式内存：启动后先约 WS 540–646 MB / Private 96–98 MB，托盘
+  trim 稳定后 WS 约 17–34 MB、Private 约 108–110 MB；20 秒空闲 CPU 增量
+  0.91 s（单核秒）。旧 debug 进程 Private 约 624 MB；release 私有内存约为
+  其 1/5.7。WorkingSet 含共享 Qt/GPU 页，读数会随 trim 变化。
+- 安装包由官方 `scripts/package.ps1` 生成，但尚未在本机实际双击/静默安装
+  （避免覆盖现有旧版 NectarLink 安装与系统注册），便携 staging 已实际启动
+  验证。未配置独立 fork 更新源；已在当前用户 `desktop-settings.json` 关闭
+  `autoUpdate` / `installUpdates`，避免上游更新覆盖 fork。
+- 本轮补充功能：新增内置轮盘页“手机快捷开关”和“常用操作”（默认关闭，
+  在设置中启用/排序）；通知弹窗新增 24 小时历史视图（搜索/清空/返回）；
+  应用弹窗展示“已固定/最近使用/全部应用”，并在销毁时恢复
+  `Mirror.appsDevice`；消息发送中状态使用 Spinner；新增翻译已编译。
+  未完成：快捷开关的 capability 门控、应用弹窗内 Pin/Unpin、通知历史
+  设置引导、跨窗口完全隔离。Node 测试 87/87 通过。
