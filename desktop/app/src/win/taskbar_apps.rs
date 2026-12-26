@@ -492,10 +492,16 @@ fn read_exe_meta(path: &str) -> ExeMeta {
 /// Fills [`TaskbarApp::icon_url`] for every app it can resolve.
 ///
 /// * A path-style Appid is used directly (its executable's Shell icon).
+/// * Explorer's well-known AUMID is a system component, resolved to
+///   `%SystemRoot%\explorer.exe` (its `AppsFolder` entry does not exist).
 /// * An AUMID is resolved through `shell:AppsFolder\<AUMID>` first, which works
 ///   for packaged/UWP apps and Win32 shortcut apps whether or not they are
-///   running. If the Shell namespace cannot resolve it, the executable of a
-///   currently running process with the same AUMID is used as a fallback.
+///   running. If the Shell namespace cannot resolve it (classic Win32 pinned
+///   AUMIDs such as `MSEdge` or `Valve.Steam.Client` are not registered there),
+///   a pinned-taskbar or Start-menu shortcut is matched by its
+///   `System.AppUserModel.ID` or file name and its icon is used. Then the
+///   executable of a running process with the same AUMID, and finally the best
+///   matching open window's process executable, are used as fallbacks.
 ///
 /// Anything unresolved keeps an empty icon (the page's fallback glyph).
 fn fill_icons(apps: &mut [TaskbarApp]) {
@@ -528,6 +534,12 @@ fn fill_icons(apps: &mut [TaskbarApp]) {
             }
         }
         for app in apps.iter_mut() {
+            if app.app_id.eq_ignore_ascii_case("Microsoft.Windows.Explorer") {
+                // Explorer has no useful AppsFolder icon; its shell icon is the
+                // canonical one. This is a stable system Appid, not an app name.
+                app.icon_url = icon::icon_data_url_for_exe(&expand_environment(r"%SystemRoot%\explorer.exe"));
+                continue;
+            }
             if is_path_style_app_id(&app.app_id) {
                 let path = PathBuf::from(expand_environment(app.app_id.trim()));
                 if path.is_file() {
@@ -535,13 +547,25 @@ fn fill_icons(apps: &mut [TaskbarApp]) {
                 }
                 continue;
             }
-            // AUMID: prefer the Shell namespace icon. This is the only path that
-            // covers a pinned app that is not running; the running-process map
-            // below is just a fallback.
+            // AUMID: prefer the Shell namespace icon, then a pinned/Start-menu
+            // shortcut, then a running process.
             let mut icon_url = icon::icon_data_url_for_aumid(&app.app_id);
+            if icon_url.is_empty() {
+                icon_url = icon::icon_data_url_for_shortcut(&app.app_id, &app.display_name);
+            }
             if icon_url.is_empty() {
                 if let Some(exe) = aumid_exe.get(&app.app_id.to_lowercase()) {
                     icon_url = icon::icon_data_url_for_exe(exe);
+                }
+            }
+            if icon_url.is_empty() {
+                // Last resort: the best matching open window's process executable.
+                // This covers running apps whose process AUMID is not exposed but
+                // whose window title matches the button's display name.
+                if let Some(candidate) = find_best_window(&app.app_id, &app.display_name) {
+                    if let Some(path) = &candidate.process_path {
+                        icon_url = icon::icon_data_url_for_exe(path.to_string_lossy().as_ref());
+                    }
                 }
             }
             app.icon_url = icon_url;

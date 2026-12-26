@@ -1170,9 +1170,12 @@ pub(super) fn icon_from_rgba(rgba: &[u8], size: usize) -> windows::core::Result<
     }
 }
 
-/// Native second tray icon: a phone outline with a battery-level bar (green,
-/// red when low, blue while charging) and a charging bolt. Offline draws a
-/// grey outline. Colours follow the taskbar's light/dark/high-contrast ink.
+/// Native second tray icon: a recognisable phone (rounded body, earpiece
+/// slit, home bar, side power and volume buttons) with a screen battery gauge
+/// (green, red when low, blue while charging) and a charging bolt. Offline
+/// draws a grey outline. Colours follow the taskbar's light/dark/high-contrast
+/// ink. The added phone details matter most at 16–24 px, where a plain
+/// rounded rectangle with a bar in it read as a battery.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PhoneIconLook {
     size: usize,
@@ -1241,10 +1244,10 @@ fn render_phone_icon(look: &PhoneIconLook, size: usize) -> Vec<u8> {
     } else {
         [0x42, 0xd1, 0x66]
     };
-    let bolt = [(0.55, 0.20), (0.39, 0.51), (0.49, 0.51), (0.45, 0.80), (0.63, 0.44), (0.53, 0.44)];
+    let bolt = [(0.50, 0.30), (0.39, 0.50), (0.445, 0.50), (0.42, 0.69), (0.535, 0.455), (0.475, 0.455)];
     let fraction = if look.online && look.battery > 0 { look.battery as f32 / 100.0 } else { 0.0 };
     let bottom = 0.80f32;
-    let top = bottom - 0.44 * fraction;
+    let top = bottom - 0.50 * fraction;
     let stroke = 0.052f32;
     for py in 0..size {
         for px in 0..size {
@@ -1258,7 +1261,9 @@ fn render_phone_icon(look: &PhoneIconLook, size: usize) -> Vec<u8> {
                     if look.online && look.battery > 0 && y >= top && y <= bottom {
                         let cy = (top + bottom) / 2.0;
                         let hy = ((bottom - top) / 2.0).max(0.005);
-                        if phone_sdf(x, y, 0.5, cy, 0.085, hy, 0.02) <= 0.0 {
+                        // The battery gauge fills the phone screen (proportional
+                        // to charge) rather than a narrow battery-shaped slot.
+                        if phone_sdf(x, y, 0.45, cy, 0.16, hy, 0.03) <= 0.0 {
                             rgb = [fill[0] as f32, fill[1] as f32, fill[2] as f32];
                             alpha = 1.0;
                         }
@@ -1267,9 +1272,24 @@ fn render_phone_icon(look: &PhoneIconLook, size: usize) -> Vec<u8> {
                         rgb = [ink[0] as f32, ink[1] as f32, ink[2] as f32];
                         alpha = 1.0;
                     }
-                    if phone_sdf(x, y, 0.5, 0.5, 0.28, 0.44, 0.10).abs() <= stroke {
+                    let body = phone_sdf(x, y, 0.45, 0.5, 0.25, 0.44, 0.095);
+                    if body.abs() <= stroke {
                         rgb = [outline[0] as f32, outline[1] as f32, outline[2] as f32];
                         alpha = 1.0;
+                    }
+                    // Earpiece slit, home indicator, and the two right-side
+                    // hardware buttons. Filled in the same ink as the outline.
+                    let details = [
+                        (0.45, 0.145, 0.085, 0.026, 0.02),
+                        (0.45, 0.855, 0.075, 0.022, 0.018),
+                        (0.73, 0.30, 0.052, 0.062, 0.018),
+                        (0.73, 0.57, 0.052, 0.10, 0.018),
+                    ];
+                    for &(cx, cy, hx, hy, radius) in &details {
+                        if phone_sdf(x, y, cx, cy, hx, hy, radius) <= 0.0 {
+                            rgb = [outline[0] as f32, outline[1] as f32, outline[2] as f32];
+                            alpha = 1.0;
+                        }
                     }
                     for c in 0..3 {
                         sum[c] += rgb[c] * alpha;
