@@ -29,6 +29,7 @@ Column {
     // the window, its pages, things to do, and nothing.
     readonly property var actions: {
         const list = [
+            { value: "phone_panel", label: qsTr("打开手机面板"), icon: Icons.phone, group: "window" },
             { value: "open", label: qsTr("Open NectarLink"), icon: Icons.window, group: "window" },
             { value: "toggle_window", label: qsTr("Show or hide window"), icon: Icons.resize, group: "window" },
             { value: "command_palette", label: qsTr("Command palette"), icon: Icons.terminal, group: "window" }

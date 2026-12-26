@@ -366,6 +366,17 @@ QtObject {
         WheelSession {}
     }
     property var wheelSession: null
+    // The single native tray icon opens this panel (fork). It is a separate
+    // frameless tool window anchored to that tray icon; the old fixed-position
+    // taskbar overlay is no longer created.
+    readonly property PhonePanelWindow phonePanel: PhonePanelWindow {
+        onMainRequested: { app.phonePanel.dismiss(); app.showMain() }
+        onPageRequested: (page) => {
+            app.phonePanel.dismiss()
+            AppController.currentPage = page
+            app.showMain()
+        }
+    }
 
     readonly property Timer trayTrimTimer: Timer {
         interval: 350
@@ -480,7 +491,6 @@ QtObject {
         app.syncCameraWindow()
         app.syncEdgeDropWindow()
         app.syncIslandWindow()
-        app.syncPhoneTaskbarWidget()
         if (!startMinimized) {
             showMain()
         } else {
@@ -500,6 +510,7 @@ QtObject {
     readonly property Connections controller: Connections {
         target: AppController
         function onActivateRequested() { app.showMain() }
+        function onPhonePanelRequested() { app.phonePanel.toggle() }
         function onToggleMainRequested() { app.toggleMain() }
         function onQuitAsked() { app.askToQuit() }
         function onQuitRequested() {
@@ -530,9 +541,9 @@ QtObject {
         function onEdgeDropOpenChanged() {
             app.syncEdgeDropWindow()
         }
-        function onWheelTriggered() {
+        function onWheelTriggered(x, y) {
             if (app.wheelSession)
-                app.wheelSession.trigger()
+                app.wheelSession.trigger(x, y)
         }
         function onWheelPointerMoved(dx, dy) {
             if (app.wheelSession)

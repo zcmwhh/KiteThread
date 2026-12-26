@@ -78,6 +78,10 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayEvent {
     Open,
+    /// The tray icon was clicked to show the fork's phone panel.
+    PhonePanel,
+    /// The tray menu's Settings shortcut was picked.
+    Settings,
     /// A click on the icon asked for this (#914). Never `None` or `Menu`:
     /// the tray shows its menu itself.
     Click(TrayClickAction),
@@ -164,6 +168,8 @@ const CMD_COMMAND_PALETTE: u32 = 7;
 const CMD_SHELF: u32 = 8;
 const CMD_PAUSE_NOTIFICATIONS: u32 = 9;
 const CMD_NOW_PLAYING: u32 = 10;
+const CMD_PHONE_PANEL: u32 = 11;
+const CMD_SETTINGS: u32 = 12;
 const PBT_APMRESUMEAUTOMATIC: usize = 0x12;
 const PBT_APMPOWERSTATUSCHANGE: usize = 0x0A;
 /// NIN_SELECT | NINF_KEY (shellapi.h): the icon was activated with the keyboard.
@@ -1297,6 +1303,8 @@ fn show_menu(hwnd: HWND, x: i32, y: i32) {
     } else {
         &labels.pause_notifications
     });
+    let phone_panel = to_wide("打开手机面板");
+    let settings = to_wide("设置");
     menus_follow_dark_mode();
     // SAFETY: the menu and strings outlive TrackPopupMenuEx; the menu is
     // destroyed afterwards. SetForegroundWindow/WM_NULL are the documented
@@ -1304,10 +1312,13 @@ fn show_menu(hwnd: HWND, x: i32, y: i32) {
     let command = unsafe {
         let Ok(menu): windows::core::Result<HMENU> = CreatePopupMenu() else { return };
         let find_flags = if CAN_FIND_PHONE.with(Cell::get) { MF_STRING } else { MF_STRING | MF_GRAYED };
+        let _ = AppendMenuW(menu, MF_STRING, CMD_PHONE_PANEL as usize, PCWSTR(phone_panel.as_ptr()));
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, find_flags, CMD_TAKE_PHOTO as usize, PCWSTR(take_photo.as_ptr()));
         let _ = AppendMenuW(menu, find_flags, CMD_SCAN_DOCUMENT as usize, PCWSTR(scan_doc.as_ptr()));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         let _ = AppendMenuW(menu, MF_STRING, CMD_OPEN as usize, PCWSTR(open.as_ptr()));
+        let _ = AppendMenuW(menu, MF_STRING, CMD_SETTINGS as usize, PCWSTR(settings.as_ptr()));
         let _ = AppendMenuW(menu, MF_STRING, CMD_NOW_PLAYING as usize, PCWSTR(now_playing.as_ptr()));
         let _ = AppendMenuW(menu, MF_STRING, CMD_COMMAND_PALETTE as usize, PCWSTR(palette.as_ptr()));
         let _ = AppendMenuW(menu, MF_STRING, CMD_SHELF as usize, PCWSTR(shelf.as_ptr()));
@@ -1324,6 +1335,8 @@ fn show_menu(hwnd: HWND, x: i32, y: i32) {
         command.0 as u32
     };
     match command {
+        CMD_PHONE_PANEL => emit(TrayEvent::PhonePanel),
+        CMD_SETTINGS => emit(TrayEvent::Settings),
         CMD_TAKE_PHOTO => emit(TrayEvent::TakePhoto),
         CMD_SCAN_DOCUMENT => emit(TrayEvent::ScanDocument),
         CMD_OPEN => emit(TrayEvent::Open),

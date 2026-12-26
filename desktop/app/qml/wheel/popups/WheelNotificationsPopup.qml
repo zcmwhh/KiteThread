@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import QtQuick.Window
 import app.nectarlink
 
 // Wheel → Notifications: the compact twin of pages/NotificationsPage.qml.
@@ -41,6 +42,15 @@ Item {
     readonly property string query: search.text.trim().toLowerCase()
     readonly property bool filtering: query.length > 0
     readonly property bool showList: feed.visibleCount > 0
+
+    // Window.window is only valid on Items, so it cannot be read from inside a
+    // Timer (QML logs "Window.window only supports types derived from Item").
+    // Read it here on the root Item; the Timer binds to this property instead.
+    readonly property bool windowShown: {
+        const w = Window.window
+        return w !== null && w.visible
+            && w.visibility !== Window.Hidden && w.visibility !== Window.Minimized
+    }
 
     // Parsing an empty device id as "all phones" is the bridge's convention;
     // the popup is for ONE phone, so a no-device state gets an invalid filter
@@ -109,7 +119,7 @@ Item {
         interval: 60000
         repeat: true
         property int minutes: 0
-        running: root.visible && root.showList && Window.window !== null && Window.window.visible
+        running: root.visible && root.showList && root.windowShown
         onRunningChanged: if (running) minutes++
         onTriggered: minutes++
     }

@@ -68,7 +68,21 @@ QtObject {
         settings = parsed.settings
         if (parsed.errors.length > 0)
             console.warn("WheelSession:", parsed.errors.join("; "))
-        AppController.setWheelHoldMs(settings.holdThresholdMs)
+        session.applyNativeSettings()
+    }
+
+    // Push the settings the native hook needs into the wheel hook live. The
+    // trigger key and cursor-follow mode methods are new bridge members; guard
+    // on their presence so this file still runs against a build that has not
+    // merged the matching app.rs changes yet.
+    function applyNativeSettings() {
+        const s = session.settings || {}
+        if (typeof AppController.setWheelHoldMs === "function")
+            AppController.setWheelHoldMs(Number(s.holdThresholdMs) || 280)
+        if (typeof AppController.setWheelTriggerKey === "function")
+            AppController.setWheelTriggerKey(String(s.triggerKey || "CapsLock"))
+        if (typeof AppController.setWheelFollowCursor === "function")
+            AppController.setWheelFollowCursor(String(s.mode).toLowerCase() === "cursor")
     }
 
     function shortcutStorage() {
@@ -195,7 +209,11 @@ QtObject {
     }
 
     // ---- Native gesture entry points ----
-    function trigger() {
+    // cursorX/cursorY are the physical-pixel screen point the native hook
+    // reports with Triggered. They are optional: an older bridge (or a
+    // keyboard/phone trigger) may call trigger() with none, and the wheel then
+    // falls back to screen-centre behaviour.
+    function trigger(cursorX, cursorY) {
         if (session.wheelOpen)
             return
         const w = session.ensureWheelWindow()
@@ -205,13 +223,35 @@ QtObject {
         if (pages.length === 0)
             return
         session.joystick = new WheelCore.JoystickVector(session.joystickRadius())
-        w.wheelMode = "screen" // the native hook captures at the original cursor; screen-centre is the default
+        const followCursor = String(session.settings.mode).toLowerCase() === "cursor"
+        w.wheelMode = followCursor ? "cursor" : "screen"
         w.wheelRadius = Number(session.settings.radius) || 252
         w.deadZone = Number(session.settings.deadZone) || 64
         // The settings pane's "default phone module" pre-highlights that item
         // on the first (phone) page; it never opens a window by itself.
         w.defaultPhoneModule = String(session.settings.defaultPhoneModule || "")
-        w.showWheel(pages, 0)
+        // The native hook reports physical pixels; QuickWheelWindow places the
+        // overlay in logical pixels, so divide by the window's device pixel
+        // ratio (the same conversion pointerMoved() uses). In screen mode the
+        // anchor only picks the monitor; in cursor mode it centres the overlay.
+        let ax = NaN
+        let ay = NaN
+        let px = Number(cursorX)
+        let py = Number(cursorY)
+        // Fall back to the bridge's trigger-origin getters so this still works
+        // if the host keeps the signal argument-less (App.qml unchanged).
+        if ((!isFinite(px) || !isFinite(py))
+                && typeof AppController.wheelTriggerOriginX === "function"
+                && typeof AppController.wheelTriggerOriginY === "function") {
+            px = Number(AppController.wheelTriggerOriginX())
+            py = Number(AppController.wheelTriggerOriginY())
+        }
+        if (isFinite(px) && isFinite(py)) {
+            const dpr = session.pointerDpr()
+            ax = px / dpr
+            ay = py / dpr
+        }
+        w.showWheel(pages, 0, ax, ay)
         // Do not gate the gesture on QWindow.visible synchronously: some Qt
         // platform plugins only flip it when the window is exposed. The
         // wheelHidden signal is what ends the session.

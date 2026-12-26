@@ -23,6 +23,8 @@ Item {
     property string deviceName: ""
     // "recent" (call log) or "contacts".
     property string tab: "recent"
+    // The 3x4 dial pad under the number box is folded away until asked for.
+    property bool keypadOpen: false
     property bool _started: false
     property string _restoreDevice: ""
 
@@ -127,6 +129,14 @@ Item {
         dialInput.text = number || ""
     }
 
+    // Dial pad: keys append to the number box, backspace removes the last one.
+    function pressDialKey(ch) {
+        dialInput.text = dialInput.text + ch
+    }
+    function backspaceDial() {
+        dialInput.text = dialInput.text.slice(0, -1)
+    }
+
     function load() {
         if (root.deviceId.length > 0)
             PhoneCall.open(root.deviceId)
@@ -135,6 +145,7 @@ Item {
     onDeviceIdChanged: {
         search.clear()
         root.tab = "recent"
+        root.keypadOpen = false
         if (root._started)
             load()
     }
@@ -226,65 +237,148 @@ Item {
                     visible: PhoneCall.active && PhoneCall.device === root.deviceId
                 }
 
-                // ---- Dialer: number box + call ----
+                // ---- Dialer: number box + dial pad + call ----
                 Card {
                     id: dialerCard
                     width: parent.width
                     padding: 12
 
-                    Row {
+                    Column {
+                        id: dialColumn
                         width: parent.width
                         spacing: 8
 
-                        Rectangle {
-                            id: dialBox
-                            width: parent.width - callButton.width - parent.spacing
-                            height: 40
-                            radius: Theme.graphite ? Theme.radiusSm : Theme.radiusLg
-                            color: Theme.graphite ? "transparent" : (Theme.glass ? Theme.tileColor : Theme.surfaceContainerHighest)
-                            border.width: dialInput.activeFocus ? 2 : (Theme.graphite || Theme.glass ? 1 : 0)
-                            border.color: dialInput.activeFocus ? Theme.primary : (Theme.glass ? Theme.cardBorder : Theme.outlineVariant)
+                        Row {
+                            width: parent.width
+                            spacing: 8
 
-                            TextInput {
-                                id: dialInput
-                                anchors.left: parent.left
-                                anchors.leftMargin: 10
-                                anchors.right: parent.right
-                                anchors.rightMargin: 10
+                            Rectangle {
+                                id: dialBox
+                                width: parent.width - callButton.width - dialpadButton.width
+                                    - parent.spacing * 2
+                                height: 40
+                                radius: Theme.graphite ? Theme.radiusSm : Theme.radiusLg
+                                color: Theme.graphite ? "transparent" : (Theme.glass ? Theme.tileColor : Theme.surfaceContainerHighest)
+                                border.width: dialInput.activeFocus ? 2 : (Theme.graphite || Theme.glass ? 1 : 0)
+                                border.color: dialInput.activeFocus ? Theme.primary : (Theme.glass ? Theme.cardBorder : Theme.outlineVariant)
+
+                                TextInput {
+                                    id: dialInput
+                                    objectName: "wheelDialInput"
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 10
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 10
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    horizontalAlignment: TextInput.AlignHCenter
+                                    font.family: Theme.fontMono
+                                    font.pixelSize: Theme.textPx(18)
+                                    font.weight: 600
+                                    renderType: Theme.textRenderType
+                                    color: Theme.surfaceContent
+                                    selectionColor: Theme.primaryContainer
+                                    selectedTextColor: Theme.primaryContainerContent
+                                    inputMethodHints: Qt.ImhDialableCharactersOnly
+                                    clip: true
+                                    Accessible.name: qsTr("Phone number to call")
+                                    Keys.onReturnPressed: root.placeCall(dialInput.text)
+                                    Keys.onEnterPressed: root.placeCall(dialInput.text)
+
+                                    Txt {
+                                        anchors.centerIn: parent
+                                        width: parent.width
+                                        horizontalAlignment: Text.AlignHCenter
+                                        visible: Theme.hintShown(dialInput)
+                                        role: "body"
+                                        muted: true
+                                        text: qsTr("Enter a number")
+                                    }
+                                }
+                            }
+
+                            IconButton {
+                                id: dialpadButton
                                 anchors.verticalCenter: parent.verticalCenter
-                                horizontalAlignment: TextInput.AlignHCenter
-                                font.family: Theme.fontMono
-                                font.pixelSize: Theme.textPx(18)
-                                font.weight: 600
-                                renderType: Theme.textRenderType
-                                color: Theme.surfaceContent
-                                selectionColor: Theme.primaryContainer
-                                selectedTextColor: Theme.primaryContainerContent
-                                inputMethodHints: Qt.ImhDialableCharactersOnly
-                                clip: true
-                                Accessible.name: qsTr("Phone number to call")
-                                Keys.onReturnPressed: root.placeCall(dialInput.text)
-                                Keys.onEnterPressed: root.placeCall(dialInput.text)
+                                width: 36
+                                height: 40
+                                iconPath: Icons.dialpad
+                                tonal: root.keypadOpen
+                                iconFilled: root.keypadOpen
+                                label: root.keypadOpen ? qsTr("Hide dial pad") : qsTr("Show dial pad")
+                                Accessible.name: label
+                                onClicked: root.keypadOpen = !root.keypadOpen
+                            }
 
-                                Txt {
-                                    anchors.centerIn: parent
-                                    width: parent.width
-                                    horizontalAlignment: Text.AlignHCenter
-                                    visible: Theme.hintShown(dialInput)
-                                    role: "body"
-                                    muted: true
-                                    text: qsTr("Enter a number")
+                            Button {
+                                id: callButton
+                                anchors.verticalCenter: parent.verticalCenter
+                                iconPath: Icons.call
+                                text: qsTr("Call")
+                                enabled: dialInput.text.trim().length > 0 && PhoneCall.canDial && !PhoneCall.dialing
+                                onClicked: root.placeCall(dialInput.text)
+                            }
+                        }
+
+                        // ---- 3x4 dial pad: 1-9, *0# ; typing goes into the number box ----
+                        Grid {
+                            id: keypad
+                            width: parent.width
+                            visible: root.keypadOpen
+                            columns: 3
+                            rowSpacing: 6
+                            columnSpacing: 6
+                            readonly property real keyWidth: (width - columnSpacing * 2) / 3
+
+                            Repeater {
+                                model: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"]
+
+                                delegate: Rectangle {
+                                    id: key
+                                    required property string modelData
+                                    width: keypad.keyWidth
+                                    height: 42
+                                    radius: Theme.radiusMd
+                                    color: Theme.graphite ? "transparent" : (Theme.glass
+                                        ? Theme.tileColor
+                                        : (keyHover.hovered ? Theme.surfaceContainerHighest : Theme.surfaceContainerHigh))
+                                    border.width: Theme.graphite || Theme.glass ? 1 : 0
+                                    border.color: Theme.glass ? Theme.cardBorder : Theme.outlineVariant
+                                    activeFocusOnTab: true
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: key.modelData
+                                    Accessible.onPressAction: root.pressDialKey(key.modelData)
+                                    Keys.onReturnPressed: root.pressDialKey(key.modelData)
+                                    Keys.onEnterPressed: root.pressDialKey(key.modelData)
+                                    Keys.onSpacePressed: root.pressDialKey(key.modelData)
+
+                                    Txt {
+                                        anchors.centerIn: parent
+                                        role: "title"
+                                        text: key.modelData
+                                    }
+
+                                    HoverHandler { id: keyHover; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: root.pressDialKey(key.modelData) }
                                 }
                             }
                         }
 
-                        Button {
-                            id: callButton
-                            anchors.verticalCenter: parent.verticalCenter
-                            iconPath: Icons.call
-                            text: qsTr("Call")
-                            enabled: dialInput.text.trim().length > 0 && PhoneCall.canDial && !PhoneCall.dialing
-                            onClicked: root.placeCall(dialInput.text)
+                        Item {
+                            width: parent.width
+                            height: backspaceButton.height
+                            visible: root.keypadOpen
+
+                            IconButton {
+                                id: backspaceButton
+                                anchors.right: parent.right
+                                width: 36
+                                height: 36
+                                iconPath: Icons.backspace
+                                label: qsTr("Delete last digit")
+                                enabled: dialInput.text.length > 0
+                                opacity: enabled ? 1 : 0.4
+                                onClicked: root.backspaceDial()
+                            }
                         }
                     }
                 }

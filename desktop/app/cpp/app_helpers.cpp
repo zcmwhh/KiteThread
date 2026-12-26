@@ -1979,6 +1979,8 @@ std::unique_ptr<QGuiApplication> create_qt_app()
         qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
 #endif
     auto app = std::unique_ptr<QGuiApplication>(new QApplication(s_argc, s_argv_list.data()));
+    QCoreApplication::setOrganizationName(QStringLiteral("NectarLink"));
+    QCoreApplication::setOrganizationDomain(QStringLiteral("nectarlink.local"));
 #ifdef __linux__
     // On Wayland this is the app id, which is how the dock finds our icon and name.
     QGuiApplication::setDesktopFileName(QStringLiteral("nectarlink"));
@@ -2008,7 +2010,10 @@ std::unique_ptr<QGuiApplication> create_qt_app()
     static int s_argc = 1;
     static char s_arg0[] = "nectarlink";
     static char *s_argv[] = { s_arg0, nullptr };
-    return std::make_unique<QGuiApplication>(s_argc, s_argv);
+    auto app = std::make_unique<QGuiApplication>(s_argc, s_argv);
+    QCoreApplication::setOrganizationName(QStringLiteral("NectarLink"));
+    QCoreApplication::setOrganizationDomain(QStringLiteral("nectarlink.local"));
+    return app;
 #endif
 }
 

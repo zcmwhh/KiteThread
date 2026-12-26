@@ -735,6 +735,18 @@ pub mod qobject {
         /// Sets the hold-to-open threshold (ms) for the native CapsLock hook.
         #[qinvokable]
         fn set_wheel_hold_ms(self: &AppController, ms: i32);
+        /// Selects the native trigger input for QuickWheel.
+        #[qinvokable]
+        fn set_wheel_trigger_key(self: &AppController, key: &QString);
+        /// Whether the wheel overlay follows the pointer or stays screen-centred.
+        #[qinvokable]
+        fn set_wheel_follow_cursor(self: &AppController, follow: bool);
+        /// JSON for the tray phone panel's module layout.
+        #[qinvokable]
+        fn phone_panel_settings(self: &AppController) -> QString;
+        /// Saves the tray phone panel's module layout JSON.
+        #[qinvokable]
+        fn set_phone_panel_settings(self: &AppController, json: &QString);
 
         /// Recomputes `data_retention_summary` from local stores and disk caches.
         #[qinvokable]
@@ -823,6 +835,10 @@ pub mod qobject {
         /// Show the main window (tray click, second launch).
         #[qsignal]
         fn activate_requested(self: Pin<&mut AppController>);
+        /// The tray icon's phone-panel action was invoked (left click by
+        /// default): App.qml toggles `PhonePanelWindow`.
+        #[qsignal]
+        fn phone_panel_requested(self: Pin<&mut AppController>);
         /// Show the main window, or hide it when it's showing (a tray click, #914).
         #[qsignal]
         fn toggle_main_requested(self: Pin<&mut AppController>);
@@ -868,7 +884,7 @@ pub mod qobject {
         /// wheel. Unlike the command palette this does not open the main
         /// window, so it also works in the lightweight tray state.
         #[qsignal]
-        fn wheel_triggered(self: Pin<&mut AppController>);
+        fn wheel_triggered(self: Pin<&mut AppController>, x: i32, y: i32);
         /// QuickWheel pointer delta while the wheel is showing. The native
         /// hook keeps the physical cursor parked; QML integrates the deltas.
         #[qsignal]
@@ -1689,17 +1705,13 @@ impl cxx_qt::Initialize for qobject::AppController {
             crate::platform::wheel_hooks::start(move |event| {
                 use crate::platform::wheel_hooks::WheelEvent;
                 let _ = wheel_qt.queue(move |object| match event {
-                    WheelEvent::Triggered => object.wheel_triggered(),
+                    WheelEvent::Triggered(x, y) => object.wheel_triggered(x, y),
                     WheelEvent::PointerMoved(dx, dy) => object.wheel_pointer_moved(dx, dy),
                     WheelEvent::Released => object.wheel_released(),
                     WheelEvent::NextPage => object.wheel_next_page(),
                     WheelEvent::Cancelled => object.wheel_cancelled(),
                 });
             });
-            // Keep the phone taskbar glyph above Explorer's taskbar when it
-            // slides in (auto-hide) without activating this app or moving the
-            // pointer. Only our own small Qt tool windows are touched.
-            crate::platform::taskbar_widget::start();
         }
     }
 }
@@ -1986,6 +1998,17 @@ fn on_tray_event(qt: &CxxQtThread<qobject::AppController>, event: tray::TrayEven
         tray::TrayEvent::Open => {
             let _ = qt.queue(|object| object.activate_requested());
         }
+        #[cfg(windows)]
+        tray::TrayEvent::PhonePanel => {
+            let _ = qt.queue(|object| object.phone_panel_requested());
+        }
+        #[cfg(windows)]
+        tray::TrayEvent::Settings => {
+            let _ = qt.queue(|mut object| {
+                object.as_mut().set_current_page(QString::from("settings"));
+                object.activate_requested();
+            });
+        }
         #[cfg(not(target_os = "macos"))]
         tray::TrayEvent::Click(action) => run_tray_click(qt, action),
         #[cfg(target_os = "macos")]
@@ -2081,6 +2104,9 @@ fn run_tray_click(qt: &CxxQtThread<qobject::AppController>, action: crate::setti
     match action {
         TrayClickAction::Open => {
             let _ = qt.queue(|object| object.activate_requested());
+        }
+        TrayClickAction::PhonePanel => {
+            let _ = qt.queue(|object| object.phone_panel_requested());
         }
         TrayClickAction::ToggleWindow => {
             let _ = qt.queue(|object| object.toggle_main_requested());
@@ -3639,6 +3665,19 @@ impl qobject::AppController {
             tracing::warn!("wheel settings JSON is too large; not saved");
             return;
         }
+        let parsed: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        #[cfg(windows)]
+        {
+            let trigger = parsed.get("triggerKey").and_then(|v| v.as_str()).unwrap_or("CapsLock");
+            let follow = parsed
+                .get("mode")
+                .and_then(|v| v.as_str())
+                .is_some_and(|mode| mode.eq_ignore_ascii_case("cursor"));
+            crate::platform::wheel_hooks::set_trigger_key(trigger);
+            crate::platform::wheel_hooks::set_follow_cursor(follow);
+        }
+        #[cfg(not(windows))]
+        let _ = &parsed;
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -3676,6 +3715,44 @@ impl qobject::AppController {
         {
             let _ = ms;
         }
+    }
+
+    pub fn phone_panel_settings(&self) -> QString {
+        let path = crate::core_host::host().data_dir.join("phone-panel.json");
+        QString::from(&std::fs::read_to_string(path).unwrap_or_default())
+    }
+
+    pub fn set_phone_panel_settings(&self, json: &QString) {
+        let path = crate::core_host::host().data_dir.join("phone-panel.json");
+        let text = String::from(json);
+        if text.len() > 64_000 {
+            tracing::warn!("phone panel settings JSON is too large; not saved");
+            return;
+        }
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Err(e) = std::fs::write(&path, text) {
+            tracing::warn!(error = %e, "can't save phone panel settings");
+        }
+    }
+
+    pub fn set_wheel_trigger_key(&self, key: &QString) {
+        #[cfg(windows)]
+        {
+            crate::platform::wheel_hooks::set_trigger_key(&String::from(key));
+        }
+        #[cfg(not(windows))]
+        let _ = key;
+    }
+
+    pub fn set_wheel_follow_cursor(&self, follow: bool) {
+        #[cfg(windows)]
+        {
+            crate::platform::wheel_hooks::set_follow_cursor(follow);
+        }
+        #[cfg(not(windows))]
+        let _ = follow;
     }
 
     pub fn refresh_data_retention(mut self: Pin<&mut Self>) {

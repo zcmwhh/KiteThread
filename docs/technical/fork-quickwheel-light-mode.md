@@ -214,3 +214,77 @@ node --test desktop/app/tests/wheel-core.test.cjs desktop/app/tests/taskbar-shor
   UI Automation 能读到设备名 `REDMI K80 Ultra`。提示文案使用同一组
   `connected`/电量/`path` 属性，但本次未再用鼠标悬停截图逐字核对，
   需要用户点击确认。
+
+## 2026-12-26 阶段一～三：原生托盘手机面板、设置合并与轮盘/弹窗补全
+
+### 手机面板（阶段一，已做真实运行验证的版本）
+
+- **只保留一个原生通知区图标**：使用 NectarLink 已有的 Windows 托盘图标，
+  不再创建固定坐标的 `PhoneTaskbarWidget` 覆盖层（`App.qml` 不再调用
+  `syncPhoneTaskbarWidget()`，`app.rs` 不再启动 `taskbar_widget` 置顶线程）。
+  左键默认动作改为新的 `TrayClickAction::PhonePanel`（设置 key
+  `phone_panel`）；双击仍默认打开主窗口。托盘右键菜单新增“打开手机面板”
+  和“设置”，保留原有菜单项。已有 `desktop-settings.json` 若还是旧的
+  `trayLeftClick: "open"`，本次已手动改成 `phone_panel`。
+- 新增 `qml/PhonePanelWindow.qml`：贴近托盘图标弹出的无边框工具窗，
+  默认模块为“手机状态”（名称、Android 版本、在线/离线、Wi‑Fi/USB 等
+  路径、电量圆环、充电状态）和“通知”（内嵌 `WheelNotificationsPopup`
+  的私有 NotificationModel 列表），底部固定有“进入主界面”按钮。
+- 面板可点击“编辑”进入模块化模式：对模块上移/下移/隐藏，并从隐藏列表
+  添加“快捷入口”（通知页/消息/通话）。模块顺序读写
+  `AppController.phonePanelSettings()/setPhonePanelSettings()`，
+  保存在数据目录 `phone-panel.json`；不再使用 QtCore/Qt.labs Settings。
+- 阶段一在副本数据 + 本机真实数据上都验证过：托盘左键通过窗口消息触发、
+  面板打开、在手机在线时显示实际电量/通知流、编辑模式可添加快捷入口、
+  “进入主界面”会关闭面板并打开主窗口。最终整合版还待重新构建后复测
+  `phone-panel.json` 持久化。
+
+### 设置与 QuickWheel（阶段二）
+
+- `SettingsPage.qml`：移除独立 `wheel` 分类和独立设置节；`WheelSettingsPanel`
+  完整并入 `shortcuts`（“快捷方式和规则”），放在全局快捷键与自动化规则
+  之后；旧 `page.category("wheel")` 等引用已移除。分类副标题改为
+  “快捷键、自动化规则与快捷轮盘”。
+- 触发键配置：`WheelSettingsPanel` 开放 CapsLock / 右 Alt / F8 / F9 / F10 /
+  鼠标中键；原生 `wheel_hooks.rs` 实现对应低级键盘/鼠标钩子，长按阈值后
+  才拦截，短按 SendInput 原样重放；`AppController.setWheelTriggerKey`/
+  `setWheelFollowCursor` 与 `setWheelSettings` 即时下发配置。
+- 跟随鼠标：`WheelEvent::Triggered(x, y)` 现在携带物理屏幕坐标；
+  `WheelSession.trigger(x,y)` 按 `mode` 设 cursor/screen，`QuickWheelWindow`
+  在光标锚点或屏幕中心显示并夹紧到所在屏幕。`onWheelTriggered(x,y)` 已衔接。
+- 系统快捷方式：新增 `qml/wheel/WheelShortcutManager.qml`，在快捷轮盘设置里
+  展开管理：添加/编辑（名称、目标、参数）/删除/上移下移，上限 24、重复校验、
+  FileDialog 选择 `.exe/.lnk/.bat/.cmd` 并自动填名称。工作目录字段数据模型
+  没有，暂不支持；`.lnk` 用 Shell 直接启动。
+- 任务栏应用页：`taskbar_apps.rs` 新增 `icon_url`（serde `iconUrl`），用
+  `SHGetFileInfoW` + `win::image::encode_hicon_png` 生成 `data:image/png;base64`
+  URL，按 exe 路径缓存（>128 清空），path 型 Appid 与运行中的打包应用
+  （AUMID → 进程 exe）可出真实图标；匹配新增 AUMID +140、ProductName +65、
+  FileDescription +30。未运行的固定商店应用仍回退字形；GUID 前缀路径未展开。
+- 未完成（下一轮）：更多内置模块注册表/额外页面；引用工作目录；更新快捷方式
+  页的历史测试期望（新增 `WheelShortcutManager.qml` 已注册）；
+  SettingsPage 的触发键/模式是否即时生效需以新构建手测。
+
+### 手机弹窗（阶段三）
+
+- `WheelNotificationsPopup.qml`：Timer 改用根 Item 的 `windowShown` 属性
+  （`Window.window` 只在 Item 派生类型作用域读），修掉 QML Timer 警告。
+- `WheelCallsPopup.qml`：号码栏旁增加拨号盘开关，展开 3×4 数字键盘
+  （1-9、*、0、#）、退格按钮；输入进现有号码框，保留原有 Call 按钮。
+  三个新按钮文案（Show dial pad / Hide dial pad / Delete last digit）已加中文
+  翻译并重新编译 qm。
+- 未完成：通知弹窗历史记录/查看全部与设置引导按钮；消息、应用弹窗本轮
+  未新增块（现有 Messages/Apps 已具备返回列表、发送状态、真实图标等基础）；
+  同类弹窗跨模块状态隔离未重构（仍在 WheelPopupController 单实例层面）。
+
+### 尚未进行
+
+- 阶段四：MSVC 工具链安装到 D 盘、release 构建、安装包、轻量模式 release
+  测量/优化。官方 MSVC 安装需要 UAC 批准（用户已同意安装，优先 D 盘）。
+- 整合版构建与最终手测：最终整合构建（2026-12-26 15:21，MinGW debug）启动
+  无 QML 报错；托盘左键打开手机面板，在线状态/通知正常；编辑面板添加
+  “快捷入口”后写入 `phone-panel.json`，重启应用后仍加载。设置中“快捷方式
+  和规则”显示 6 个触发键、轮盘模式（屏幕居中/跟随鼠标）、长按阈值与
+  “管理系统快捷方式”，不再有独立快捷轮盘入口。最终构建中触发键切换、
+  跟随鼠标实际选向、快捷方式增删、任务栏真实图标与通知弹窗拨号盘仍未
+  逐项手测，需要用户空闲时确认。

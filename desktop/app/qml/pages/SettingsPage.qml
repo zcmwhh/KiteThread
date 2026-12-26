@@ -103,8 +103,7 @@ Item {
         { id: "lock_wake", group: "features", title: qsTr("Lock, unlock and wake"), icon: StrokeIcons.settingsLock, subtitle: qsTr("From your phone, with your fingerprint") },
         { id: "appearance", group: "app", title: qsTr("Appearance"), icon: Icons.palette, light: true, subtitle: qsTr("Theme, mode, size and layout") },
         { id: "general", group: "app", title: qsTr("General"), icon: StrokeIcons.settingsLaptop, subtitle: qsTr("Language, startup, tray and Nectar Island") },
-        { id: "shortcuts", group: "app", title: qsTr("Shortcuts and rules"), icon: Icons.bolt, subtitle: qsTr("Hotkeys and automations") },
-        { id: "wheel", group: "app", title: qsTr("快捷轮盘"), icon: Icons.bolt, subtitle: qsTr("CapsLock 长按呼出；手机功能、任务栏应用与系统快捷方式") },
+        { id: "shortcuts", group: "app", title: qsTr("Shortcuts and rules"), icon: Icons.bolt, subtitle: qsTr("快捷键、自动化规则与快捷轮盘") },
         { id: "agents", group: "app", title: qsTr("AI agents"), icon: StrokeIcons.settingsTerminal, subtitle: qsTr("Assistants that use your devices") },
         { id: "storage", group: "app", title: qsTr("Storage and privacy"), icon: StrokeIcons.settingsList, subtitle: qsTr("History, caches and what leaves this PC") },
         { id: "connection", group: "app", title: qsTr("Connection"), icon: StrokeIcons.settingsWifi, subtitle: qsTr("Doctor, network, API and logs") },
@@ -5659,56 +5658,37 @@ Item {
                         }
                     }
                 }
-            }
-            }
 
-            // ================================================================
-            // APP: Quick wheel (fork)
-            // ================================================================
-            SettingsSection {
-                settingsSection: "wheel"
-                iconPath: page.category("wheel").icon
-                title: page.sectionTitle("wheel")
-                subtitle: page.category("wheel").subtitle
-                groupLabel: page.groupLabelFor("wheel")
-                onePage: page.onePage
-                shown: page.sectionShown("wheel")
-                isNew: false
-                prefetch: page.buildRest
-                onToggled: page.toggleSection("wheel")
-
-                SettingsBody {
-                    WheelSettingsPanel {
-                        width: parent.width
-                        // The native hook in this version only supports the
-                        // default CapsLock trigger; do not offer keys it does
-                        // not watch.
-                        triggerOptions: [{ id: "CapsLock", label: "CapsLock" }]
-                        triggerKey: page.wheelSettings.triggerKey
-                        holdThresholdMs: page.wheelSettings.holdThresholdMs
-                        deadZone: page.wheelSettings.deadZone
-                        radius: page.wheelSettings.radius
-                        mode: page.wheelSettings.mode
-                        pages: page.wheelSettings.pages
-                        defaultPhoneModule: page.wheelSettings.defaultPhoneModule
-                        showPreview: !page.onePage
-                        onTriggerKeyPicked: (id) => page.editWheelSettings({ "triggerKey": id })
-                        onHoldThresholdEdited: (ms) => page.editWheelSettings({ "holdThresholdMs": ms })
-                        onDeadZoneEdited: (px) => page.editWheelSettings({ "deadZone": px })
-                        onRadiusEdited: (px) => page.editWheelSettings({ "radius": px })
-                        onModePicked: (mode) => page.editWheelSettings({ "mode": mode })
-                        onDefaultPhoneModulePicked: (id) => page.editWheelSettings({ "defaultPhoneModule": id })
-                        onPagesEdited: (pages) => page.applyWheelPages(pages)
-                        onPageToggled: (id, on) => {
-                            page.wheelSettings = WheelSettingsStore.setPageEnabled(page.wheelSettings, id, on)
-                            page.saveWheelSettings()
-                        }
-                        onPageMoved: (id, toIndex) => {
-                            page.wheelSettings = WheelSettingsStore.movePage(page.wheelSettings, id, toIndex)
-                            page.saveWheelSettings()
-                        }
+                // Quick wheel (fork): the panel draws its own cards, so it
+                // joins this "Shortcuts and rules" body below the hotkeys and
+                // the automation rules.
+                WheelSettingsPanel {
+                    width: parent.width
+                    triggerKey: page.wheelSettings.triggerKey
+                    holdThresholdMs: page.wheelSettings.holdThresholdMs
+                    deadZone: page.wheelSettings.deadZone
+                    radius: page.wheelSettings.radius
+                    mode: page.wheelSettings.mode
+                    pages: page.wheelSettings.pages
+                    defaultPhoneModule: page.wheelSettings.defaultPhoneModule
+                    showPreview: !page.onePage
+                    onTriggerKeyPicked: (id) => page.editWheelSettings({ "triggerKey": id })
+                    onHoldThresholdEdited: (ms) => page.editWheelSettings({ "holdThresholdMs": ms })
+                    onDeadZoneEdited: (px) => page.editWheelSettings({ "deadZone": px })
+                    onRadiusEdited: (px) => page.editWheelSettings({ "radius": px })
+                    onModePicked: (mode) => page.editWheelSettings({ "mode": mode })
+                    onDefaultPhoneModulePicked: (id) => page.editWheelSettings({ "defaultPhoneModule": id })
+                    onPagesEdited: (pages) => page.applyWheelPages(pages)
+                    onPageToggled: (id, on) => {
+                        page.wheelSettings = WheelSettingsStore.setPageEnabled(page.wheelSettings, id, on)
+                        page.saveWheelSettings()
+                    }
+                    onPageMoved: (id, toIndex) => {
+                        page.wheelSettings = WheelSettingsStore.movePage(page.wheelSettings, id, toIndex)
+                        page.saveWheelSettings()
                     }
                 }
+            }
             }
 
             // ================================================================

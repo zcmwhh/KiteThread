@@ -25569,6 +25569,18 @@ What it needs
             <source>No contacts on this phone.</source>
             <translation>此手机上没有联系人。</translation>
         </message>
+        <message>
+            <source>Show dial pad</source>
+            <translation>显示拨号键盘</translation>
+        </message>
+        <message>
+            <source>Hide dial pad</source>
+            <translation>隐藏拨号键盘</translation>
+        </message>
+        <message>
+            <source>Delete last digit</source>
+            <translation>删除最后一位</translation>
+        </message>
     </context>
     <context>
         <name>WheelMessagesPopup</name>

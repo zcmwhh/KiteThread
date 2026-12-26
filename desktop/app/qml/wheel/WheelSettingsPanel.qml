@@ -2,6 +2,7 @@
 import QtQuick
 import app.nectarlink
 import "WheelCore.js" as WheelCore
+import "ShortcutStore.js" as ShortcutStore
 
 /*
  * The QuickWheel settings content, for embedding in NectarLink's Settings
@@ -13,7 +14,8 @@ import "WheelCore.js" as WheelCore
  * back in. Every edit also raises the generic `settingEdited(name, value)`
  * (name is the property name) for a single handler.
  *
- *   triggerKey          "CapsLock" (QuickWheel's 8 supported ids)
+ *   triggerKey          "CapsLock" (the ids the native hook implements:
+ *                       CapsLock / RightAlt / F8 / F9 / F10 / MiddleMouse)
  *   holdThresholdMs     280        (80 … 2000, step 10)
  *   deadZone            64         (40 … 120 logical px)
  *   radius              252        (210 … 320 logical px)
@@ -60,12 +62,13 @@ Column {
         { id: "F8", label: "F8" },
         { id: "F9", label: "F9" },
         { id: "F10", label: "F10" },
-        { id: "MiddleMouse", label: qsTr("鼠标中键") },
-        { id: "XButton1", label: qsTr("鼠标侧键 1") },
-        { id: "XButton2", label: qsTr("鼠标侧键 2") }
+        { id: "MiddleMouse", label: qsTr("鼠标中键") }
     ]
     // The preview is a nice-to-have sample; a narrow settings pane hides it.
     property bool showPreview: true
+    // Whether the "系统快捷方式" manager is expanded. Managed entirely here:
+    // the manager reads and writes the shortcut list through AppController.
+    property bool shortcutsExpanded: false
 
     // ---- Signals out ----
     signal triggerKeyPicked(string id)
@@ -557,6 +560,50 @@ Column {
                     value: String(panel.defaultPhoneModule)
                     onPicked: (value) => panel.chooseDefaultPhone(value)
                 }
+            }
+        }
+    }
+
+    // ======================================================================
+    // System shortcuts manager (add / edit / reorder the shortcuts page)
+    // ======================================================================
+    Card {
+        id: shortcutsCard
+        width: parent.width
+
+        Column {
+            width: parent.width
+            spacing: 0
+
+            Txt {
+                width: parent.width
+                bottomPadding: 8
+                leftPadding: 4
+                role: "label"
+                font.family: Theme.fontLabel
+                font.capitalization: Theme.graphite ? Font.AllUppercase : Font.MixedCase
+                font.letterSpacing: Theme.graphite && !Theme.arabic ? 0.8 : 0
+                muted: true
+                text: qsTr("系统快捷方式")
+            }
+
+            ListRow {
+                width: parent.width
+                iconPath: Icons.bolt
+                title: qsTr("管理系统快捷方式")
+                description: qsTr("添加、编辑、删除与排序轮盘“系统快捷方式”页里的项目，最多 %1 项。").arg(ShortcutStore.MAX_COUNT)
+                Button {
+                    variant: "tonal"
+                    size: "sm"
+                    iconPath: panel.shortcutsExpanded ? Icons.chevronUp : Icons.chevronDown
+                    text: panel.shortcutsExpanded ? qsTr("收起") : qsTr("管理")
+                    onClicked: panel.shortcutsExpanded = !panel.shortcutsExpanded
+                }
+            }
+
+            WheelShortcutManager {
+                width: parent.width
+                visible: panel.shortcutsExpanded
             }
         }
     }

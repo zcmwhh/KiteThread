@@ -59,20 +59,24 @@
 //! * UIA reading is Windows 11's `Appid:` shape, as in QuickWheel. Windows 10
 //!   taskbar buttons may expose a different AutomationId; this has not been
 //!   verified on a Windows 10 machine.
-//! * The match score drops QuickWheel's AppUserModelID (+140) and
-//!   ProductName/FileDescription (+65/+30) terms because reading those needs
-//!   more API surface than this offline-checked port can verify. Title strong
-//!   match (+80), process-path match (+130), exe filename (+125) and exe stem
-//!   (+45) are kept. Apps whose window title does not contain their display
-//!   name may launch a new window instead of switching.
-//! * No icon bytes are produced here yet. `TaskbarModel` accepts an optional
-//!   `iconPng` base64 field if a later bridge fills it, otherwise the wheel
-//!   shell's fallback glyph is used.
+//! * The match score now includes QuickWheel's AppUserModelID (+140) and
+//!   ProductName/FileDescription (+65/+30) terms, read as described in
+//!   [`WindowCandidate`]): a window's process AppUserModelID must equal the
+//!   taskbar Appid (+140), and its version-info ProductName/FileDescription may
+//!   confirm the display name (+65/+30). Title strong match (+80),
+//!   process-path match (+130), exe filename (+125) and exe stem (+45) are
+//!   kept. Apps whose window title does not contain their display name but
+//!   whose AUMID matches now switch correctly instead of launching again.
+//! * Each [`TaskbarApp`] carries a real Shell icon as a `data:image/png;base64`
+//!   URL (`iconUrl`). It is extracted from the app's executable when one is
+//!   known (a path-style Appid, or the running process of a packaged app's
+//!   AUMID) and is empty otherwise, in which case the wheel shell keeps its
+//!   fallback glyph. See `taskbar_apps_icon.rs` for cost and caching.
 
 #![allow(unsafe_code)]
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::{Mutex, OnceLock},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -83,6 +87,10 @@ use windows::{
     Win32::{
         Foundation::{CloseHandle, HWND, LPARAM},
         Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute},
+        Storage::{
+            FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW},
+            Packaging::Appx::GetApplicationUserModelId,
+        },
         System::{
             Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
             Threading::{
@@ -105,6 +113,9 @@ use windows::{
 #[path = "taskbar_apps_parse.rs"]
 mod parse;
 
+#[path = "taskbar_apps_icon.rs"]
+mod icon;
+
 pub use parse::{
     FALLBACK_DISPLAY_NAME, ParsedTaskbarName, expand_environment_with, is_path_style_app_id, normalize_token,
     parse_taskbar_name, title_strong_match,
@@ -121,6 +132,8 @@ pub struct TaskbarApp {
     pub is_pinned: bool,
     pub is_running: bool,
     pub window_count: u32,
+    /// A `data:image/png;base64,…` Shell icon, or empty for the fallback glyph.
+    pub icon_url: String,
 }
 
 /// A full refresh result. `error` is `None` on success; on failure a prior
@@ -170,7 +183,7 @@ fn now_ms() -> u64 {
 /// Reads and parses the primary taskbar now. An error is returned (rather than
 /// an empty successful list) when the taskbar window or UIA is unavailable.
 pub fn list() -> Result<Vec<TaskbarApp>, String> {
-    super::with_com(|| {
+    let mut apps = super::with_com(|| {
         // SAFETY: FindWindowW only inspects a class name; COM is initialized by with_com.
         let shell = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }
             .map_err(|e| format!("没有找到 Windows 任务栏窗口（Shell_TrayWnd）：{e}"))?;
@@ -219,7 +232,7 @@ pub fn list() -> Result<Vec<TaskbarApp>, String> {
             raw.push((app_id.to_owned(), name));
         }
 
-        let apps = raw
+        let apps: Vec<TaskbarApp> = raw
             .into_iter()
             .map(|(app_id, raw_name)| {
                 let parsed = parse_taskbar_name(&raw_name);
@@ -230,11 +243,16 @@ pub fn list() -> Result<Vec<TaskbarApp>, String> {
                     is_pinned: parsed.is_pinned,
                     is_running: parsed.is_running,
                     window_count: parsed.window_count,
+                    icon_url: String::new(),
                 }
             })
             .collect();
-        Ok(apps)
-    })
+        Ok::<Vec<TaskbarApp>, String>(apps)
+    })?;
+    // Real Shell icons are resolved outside the UIA read's COM block; each
+    // extraction manages its own apartment (and caches per executable).
+    fill_icons(&mut apps);
+    Ok(apps)
 }
 
 fn last_good() -> &'static Mutex<Option<GoodSnapshot>> {
@@ -288,6 +306,10 @@ struct WindowCandidate {
     class_name: String,
     pid: u32,
     process_path: Option<PathBuf>,
+    /// The AUMID of the window's process (packaged apps), when it has one.
+    aumid: Option<String>,
+    product_name: Option<String>,
+    file_description: Option<String>,
     is_foreground: bool,
     is_minimized: bool,
     z_order: usize,
@@ -357,6 +379,161 @@ fn process_image_path(pid: u32) -> Option<PathBuf> {
     }
 }
 
+/// A process's AppUserModelID, for packaged apps whose taskbar button and
+/// window are matched by AUMID rather than by a path or title.
+fn process_aumid(pid: u32) -> Option<String> {
+    // SAFETY: OpenProcess returns an owned handle (closed below); the buffer's
+    // length is passed in/out as GetApplicationUserModelId requires.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buffer = [0u16; 256];
+        let mut length = buffer.len() as u32;
+        let status =
+            GetApplicationUserModelId(process, &mut length, Some(PWSTR(buffer.as_mut_ptr())));
+        let _ = CloseHandle(process);
+        if status.is_err() {
+            return None;
+        }
+        let length = (length as usize).min(buffer.len());
+        let id = String::from_utf16_lossy(&buffer[..length]);
+        let id = id.trim_end_matches('\0').trim();
+        (!id.is_empty()).then(|| id.to_owned())
+    }
+}
+
+/// ProductName / FileDescription from an executable's version resource, used
+/// to confirm a display name. Missing values are `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct ExeMeta {
+    product_name: Option<String>,
+    file_description: Option<String>,
+}
+
+static EXE_META_CACHE: OnceLock<Mutex<HashMap<String, ExeMeta>>> = OnceLock::new();
+
+fn exe_meta(path: &Path) -> ExeMeta {
+    let key = path.to_string_lossy().replace('/', "\\").to_lowercase();
+    if let Some(hit) =
+        EXE_META_CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned()
+    {
+        return hit;
+    }
+    let meta = read_exe_meta(&path.to_string_lossy());
+    let mut cache = EXE_META_CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|e| e.into_inner());
+    if cache.len() >= 128 && !cache.contains_key(&key) {
+        cache.clear();
+    }
+    cache.insert(key, meta.clone());
+    meta
+}
+
+/// Reads the translation table then ProductName / FileDescription strings;
+/// mirrors the clipboard's `exe_version_string` reader.
+fn read_exe_meta(path: &str) -> ExeMeta {
+    let mut meta = ExeMeta::default();
+    let wide = HSTRING::from(path);
+    let mut handle = 0u32;
+    // SAFETY: GetFileVersionInfoSizeW reads a NUL-terminated path and writes `handle`.
+    let size = unsafe { GetFileVersionInfoSizeW(&wide, Some(&mut handle)) };
+    if size == 0 || size > 4 * 1024 * 1024 {
+        return meta;
+    }
+    let mut data = vec![0u8; size as usize];
+    // SAFETY: `data` has `size` writable bytes.
+    if unsafe { GetFileVersionInfoW(&wide, Some(handle), size, data.as_mut_ptr().cast()) }.is_err() {
+        return meta;
+    }
+
+    let mut trans_ptr: *mut core::ffi::c_void = std::ptr::null_mut();
+    let mut trans_len = 0u32;
+    // SAFETY: VerQueryValueW returns a pointer into `data` valid while `data` lives.
+    let (lang, cp) = if unsafe {
+        VerQueryValueW(data.as_ptr().cast(), w!(r"\VarFileInfo\Translation"), &mut trans_ptr, &mut trans_len)
+    }
+    .as_bool()
+        && !trans_ptr.is_null()
+        && trans_len >= 4
+    {
+        // SAFETY: `trans_ptr` points to at least 4 readable bytes inside `data`.
+        let bytes = unsafe { std::slice::from_raw_parts(trans_ptr.cast::<u8>(), 4) };
+        (u16::from_le_bytes([bytes[0], bytes[1]]), u16::from_le_bytes([bytes[2], bytes[3]]))
+    } else {
+        (0x0409u16, 0x04B0u16)
+    };
+
+    let field = |name: &str| -> Option<String> {
+        let query = HSTRING::from(format!(r"\StringFileInfo\{lang:04x}{cp:04x}\{name}"));
+        let mut value_ptr: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut value_len = 0u32;
+        // SAFETY: VerQueryValueW returns a pointer into `data` of `value_len` UTF-16 units.
+        let ok = unsafe {
+            VerQueryValueW(data.as_ptr().cast(), &query, &mut value_ptr, &mut value_len)
+        }
+        .as_bool();
+        if !ok || value_ptr.is_null() || value_len == 0 {
+            return None;
+        }
+        let byte_len = (value_len as usize).saturating_mul(2);
+        // SAFETY: `value_ptr` points to `value_len` UTF-16 code units inside `data`.
+        let raw = unsafe { std::slice::from_raw_parts(value_ptr.cast::<u8>(), byte_len) };
+        let units: Vec<u16> = raw.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+        let end = units.iter().position(|&c| c == 0).unwrap_or(units.len());
+        let text = String::from_utf16_lossy(&units[..end]);
+        let trimmed = text.trim();
+        (!trimmed.is_empty() && !trimmed.chars().any(char::is_control)).then(|| trimmed.to_owned())
+    };
+    meta.product_name = field("ProductName");
+    meta.file_description = field("FileDescription");
+    meta
+}
+
+/// Fills [`TaskbarApp::icon_url`] for every app whose executable can be found:
+/// a path-style Appid is used directly; a packaged app's AUMID is mapped to the
+/// executable of a currently running process with the same AUMID. Anything
+/// else keeps an empty icon (the page's fallback glyph).
+fn fill_icons(apps: &mut [TaskbarApp]) {
+    if apps.is_empty() {
+        return;
+    }
+    super::with_com(|| {
+        let needs_aumid = apps.iter().any(|app| !is_path_style_app_id(&app.app_id));
+        let mut aumid_exe: HashMap<String, String> = HashMap::new();
+        if needs_aumid {
+            for hwnd in top_level_windows() {
+                // SAFETY: plain queries on handles EnumWindows supplied.
+                if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+                    continue;
+                }
+                let mut pid = 0u32;
+                // SAFETY: writes the process id into `pid` for a live window.
+                unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+                if pid == 0 {
+                    continue;
+                }
+                let Some(aumid) = process_aumid(pid) else { continue };
+                let key = aumid.to_lowercase();
+                if aumid_exe.contains_key(&key) {
+                    continue;
+                }
+                if let Some(path) = process_image_path(pid) {
+                    aumid_exe.insert(key, path.to_string_lossy().into_owned());
+                }
+            }
+        }
+        for app in apps.iter_mut() {
+            let exe = if is_path_style_app_id(&app.app_id) {
+                let path = PathBuf::from(expand_environment(app.app_id.trim()));
+                path.is_file().then(|| path.to_string_lossy().into_owned())
+            } else {
+                aumid_exe.get(&app.app_id.to_lowercase()).cloned()
+            };
+            if let Some(exe) = exe {
+                app.icon_url = icon::icon_data_url_for_exe(&exe);
+            }
+        }
+    });
+}
+
 fn paths_equal(left: &Path, right: &Path) -> bool {
     left.to_string_lossy().replace('/', "\\").to_lowercase()
         == right.to_string_lossy().replace('/', "\\").to_lowercase()
@@ -366,12 +543,24 @@ fn expand_environment(text: &str) -> String {
     expand_environment_with(text, |name| std::env::var(name).ok())
 }
 
-/// QuickWheel's score with the parts that are reliable without extra metadata:
-/// title strong match (80), exact process path (130), executable filename
-/// (125), and normalized executable stem (45). The minimum to accept a window
-/// is 60, as in QuickWheel.
-fn score_window(window: &WindowCandidate, display_name: &str, target_path: Option<&Path>) -> i32 {
+/// QuickWheel's score, now including the metadata terms that were missing:
+/// AppUserModelID match (140), title strong match (80), exact process path
+/// (130), executable filename (125), normalized executable stem (45),
+/// ProductName match (65) and FileDescription match (30). The minimum to
+/// accept a window is 60, as in QuickWheel.
+fn score_window(
+    window: &WindowCandidate,
+    app_id: Option<&str>,
+    display_name: &str,
+    target_path: Option<&Path>,
+) -> i32 {
     let mut score = 0;
+    if let (Some(target_id), Some(aumid)) = (app_id, &window.aumid) {
+        // A packaged app's window: the strongest, least ambiguous signal.
+        if !target_id.trim().is_empty() && aumid.eq_ignore_ascii_case(target_id.trim()) {
+            score += 140;
+        }
+    }
     if title_strong_match(&window.title, display_name) {
         score += 80;
     }
@@ -395,6 +584,19 @@ fn score_window(window: &WindowCandidate, display_name: &str, target_path: Optio
             }
         }
     }
+    if !display_name.trim().is_empty() {
+        let display_token = normalize_token(display_name);
+        if let Some(product) = &window.product_name {
+            if normalize_token(product) == display_token {
+                score += 65;
+            }
+        }
+        if let Some(description) = &window.file_description {
+            if normalize_token(description) == display_token {
+                score += 30;
+            }
+        }
+    }
     score
 }
 
@@ -412,6 +614,9 @@ fn find_best_window(app_id: &str, display_name: &str) -> Option<WindowCandidate>
     let foreground = unsafe { GetForegroundWindow() };
     let own_pid = std::process::id();
     let target_path = is_path_style_app_id(app_id).then(|| PathBuf::from(expand_environment(app_id.trim())));
+    // Packaged apps are matched by AUMID and version info; path-style Appids
+    // are matched by path, so skip that extra work for them.
+    let score_app_id = (!is_path_style_app_id(app_id)).then_some(app_id);
     let mut best: Option<(WindowCandidate, i32)> = None;
 
     for (index, hwnd) in top_level_windows().into_iter().enumerate() {
@@ -438,17 +643,28 @@ fn find_best_window(app_id: &str, display_name: &str) -> Option<WindowCandidate>
         if pid == 0 || pid == own_pid {
             continue;
         }
-        let candidate = WindowCandidate {
+        let mut candidate = WindowCandidate {
             hwnd,
             title,
             class_name,
             pid,
             process_path: process_image_path(pid),
+            aumid: score_app_id.and_then(|_| process_aumid(pid)),
+            product_name: None,
+            file_description: None,
             is_foreground: hwnd == foreground,
             is_minimized: unsafe { IsIconic(hwnd) }.as_bool(),
             z_order,
         };
-        let score = score_window(&candidate, display_name, target_path.as_deref());
+        // Only read version info when it can matter (AUMID-style match).
+        if score_app_id.is_some() {
+            if let Some(path) = &candidate.process_path {
+                let meta = exe_meta(path);
+                candidate.product_name = meta.product_name;
+                candidate.file_description = meta.file_description;
+            }
+        }
+        let score = score_window(&candidate, score_app_id, display_name, target_path.as_deref());
         if score < 60 {
             continue;
         }
@@ -657,6 +873,9 @@ mod tests {
             class_name: "TestWindow".to_owned(),
             pid: 42,
             process_path: path.map(PathBuf::from),
+            aumid: None,
+            product_name: None,
+            file_description: None,
             is_foreground: false,
             is_minimized: false,
             z_order: order,
@@ -667,9 +886,9 @@ mod tests {
     fn title_match_is_the_acceptance_threshold() {
         let candidate =
             window("新标签页 - Google Chrome", Some(r"C:\Program Files\Google\Chrome\chrome.exe"), 1);
-        assert_eq!(score_window(&candidate, "Google Chrome", None), 80);
+        assert_eq!(score_window(&candidate, None, "Google Chrome", None), 80);
         assert_eq!(
-            score_window(&window("Not Chrome", Some(r"C:\x\chrome.exe"), 1), "Google Chrome", None),
+            score_window(&window("Not Chrome", Some(r"C:\x\chrome.exe"), 1), None, "Google Chrome", None),
             0
         );
     }
@@ -678,7 +897,23 @@ mod tests {
     fn exact_executable_path_and_filename_score_above_threshold() {
         let candidate = window("Some unrelated title", Some(r"C:\Windows\System32\Notepad.exe"), 1);
         let target = Path::new(r"c:\windows\system32\notepad.exe");
-        assert_eq!(score_window(&candidate, "Notepad", Some(target)), 130 + 125 + 45);
+        assert_eq!(score_window(&candidate, None, "Notepad", Some(target)), 130 + 125 + 45);
+    }
+
+    #[test]
+    fn an_aumid_and_version_metadata_identify_packaged_apps() {
+        let target = "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
+        let mut candidate = window("Some unrelated title", Some(r"C:\Program Files\WindowsApps\x\Calculator.exe"), 1);
+        candidate.aumid = Some(target.to_owned());
+        // AUMID match alone clears the 60 threshold even with no title match.
+        assert_eq!(score_window(&candidate, Some(target), "计算器", None), 140);
+        // ProductName (65) + FileDescription (30) confirm a friendly name.
+        let mut by_meta = window("Untitled", Some(r"C:\x\app.exe"), 1);
+        by_meta.product_name = Some("Calculator".to_owned());
+        by_meta.file_description = Some("Calculator".to_owned());
+        assert_eq!(score_window(&by_meta, None, "Calculator", None), 65 + 30);
+        // An AUMID that does not match must not score.
+        assert_eq!(score_window(&candidate, Some("Other.App!App"), "x", None), 0);
     }
 
     #[test]

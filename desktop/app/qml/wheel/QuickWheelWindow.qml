@@ -342,8 +342,19 @@ Window {
         if (hasAnchor) {
             width = side
             height = side
-            x = Math.round(centerX - side / 2)
-            y = Math.round(centerY - side / 2)
+            // Keep the square on the monitor that holds the pointer, clamped so
+            // it never hangs off an edge (the halo/tiles stay reachable).
+            let s = screenAt(centerX, centerY)
+            if (!s)
+                s = firstScreen()
+            let nx = Math.round(centerX - side / 2)
+            let ny = Math.round(centerY - side / 2)
+            if (s) {
+                nx = Math.max(s.virtualX, Math.min(s.virtualX + s.width - side, nx))
+                ny = Math.max(s.virtualY, Math.min(s.virtualY + s.height - side, ny))
+            }
+            x = nx
+            y = ny
         } else if (width !== side || height !== side) {
             const cx = x + width / 2
             const cy = y + height / 2

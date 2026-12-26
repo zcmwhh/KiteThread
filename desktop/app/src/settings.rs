@@ -326,6 +326,8 @@ macro_rules! tray_action {
 pub enum TrayClickAction {
     /// Open the main window.
     Open,
+    /// Show the phone panel (fork: the default left-click action).
+    PhonePanel,
     /// Show the main window, or hide it when it's showing (#992).
     ToggleWindow,
     /// Open the main window with the Command palette (#992).
@@ -362,6 +364,7 @@ pub enum TrayClickAction {
 impl TrayClickAction {
     const ALL: &[Self] = &[
         Self::Open,
+        Self::PhonePanel,
         Self::ToggleWindow,
         Self::CommandPalette,
         Self::Flyout,
@@ -385,6 +388,7 @@ impl TrayClickAction {
     pub fn key(self) -> &'static str {
         match self {
             Self::Open => "open",
+            Self::PhonePanel => "phone_panel",
             Self::ToggleWindow => "toggle_window",
             Self::CommandPalette => "command_palette",
             Self::Flyout => "flyout",
@@ -460,7 +464,7 @@ tray_click!(
     set_tray_left_click,
     default_tray_left_click,
     normalize_tray_left_click,
-    TrayClickAction::Open
+    TrayClickAction::PhonePanel
 );
 tray_click!(
     /// What a double-click on the tray icon does.
