@@ -2601,8 +2601,11 @@ impl Default for Settings {
             hold_when_locked: false,
             notification_sound: true,
             send_to_menu: true,
-            auto_update: true,
-            install_updates: true,
+            // This fork installs updates by hand from a local installer; a new
+            // install neither checks nor auto-installs upstream updates. Existing
+            // users' saved choices are kept as they are.
+            auto_update: false,
+            install_updates: false,
             daily_count: true,
             update_channel: String::new(),
             battery_alerts: true,

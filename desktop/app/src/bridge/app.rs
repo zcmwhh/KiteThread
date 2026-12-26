@@ -741,6 +741,24 @@ pub mod qobject {
         /// Whether the wheel overlay follows the pointer or stays screen-centred.
         #[qinvokable]
         fn set_wheel_follow_cursor(self: &AppController, follow: bool);
+        /// Whether this Windows process currently has administrator rights.
+        #[qinvokable]
+        fn is_running_as_admin(self: &AppController) -> bool;
+        /// Restart this copy with administrator rights (UAC); false if the
+        /// prompt was declined or we are not on Windows.
+        #[qinvokable]
+        fn restart_as_admin(self: &AppController) -> bool;
+        /// Native phone tray-icon status; called by App.qml whenever the
+        /// selected phone's link or battery changes.
+        #[qinvokable]
+        fn set_phone_tray_status(
+            self: &AppController,
+            name: &QString,
+            online: bool,
+            battery: i32,
+            charging: bool,
+            path: &QString,
+        );
         /// JSON for the tray phone panel's module layout.
         #[qinvokable]
         fn phone_panel_settings(self: &AppController) -> QString;
@@ -3753,6 +3771,77 @@ impl qobject::AppController {
         }
         #[cfg(not(windows))]
         let _ = follow;
+    }
+
+    pub fn is_running_as_admin(&self) -> bool {
+        #[cfg(windows)]
+        {
+            crate::platform::elevated::is_elevated()
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
+    pub fn restart_as_admin(&self) -> bool {
+        #[cfg(windows)]
+        {
+            if crate::platform::elevated::is_elevated() {
+                return false;
+            }
+            let Ok(exe) = std::env::current_exe() else { return false };
+            let data_dir = crate::core_host::host().data_dir.clone();
+            let params = format!(
+                "--wait-for-pid {} --minimized --data-dir \"{}\"",
+                std::process::id(),
+                data_dir.display()
+            );
+            match crate::platform::elevated::start(&exe, &params) {
+                Ok(_process) => {
+                    // The elevated copy waits for this PID to exit before it
+                    // takes the single-instance slot (see main.rs).
+                    request_quit();
+                    true
+                }
+                Err(crate::platform::elevated::Error::Declined) => {
+                    tracing::info!("administrator restart declined by the user");
+                    false
+                }
+                Err(crate::platform::elevated::Error::Other(error)) => {
+                    tracing::warn!(%error, "couldn't request an administrator restart");
+                    false
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
+    pub fn set_phone_tray_status(
+        &self,
+        name: &QString,
+        online: bool,
+        battery: i32,
+        charging: bool,
+        path: &QString,
+    ) {
+        #[cfg(windows)]
+        {
+            crate::platform::tray::set_phone_status(
+                &String::from(name),
+                online,
+                battery,
+                charging,
+                &String::from(path),
+            );
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (name, online, battery, charging, path);
+        }
     }
 
     pub fn refresh_data_retention(mut self: Pin<&mut Self>) {

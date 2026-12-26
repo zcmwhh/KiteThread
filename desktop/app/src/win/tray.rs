@@ -12,7 +12,7 @@
 use std::{
     cell::{Cell, RefCell},
     sync::{
-        Mutex,
+        Mutex, OnceLock,
         atomic::{AtomicBool, AtomicIsize, Ordering},
     },
     time::{Duration, Instant},
@@ -28,6 +28,10 @@ use windows::{
         },
         System::{
             LibraryLoader::GetModuleHandleW,
+            Registry::{
+                HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_DWORD, REG_SZ, REG_VALUE_TYPE, RegCloseKey,
+                RegEnumKeyExW, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+            },
             RemoteDesktop::{
                 NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
             },
@@ -65,7 +69,7 @@ use windows::{
             },
         },
     },
-    core::{GUID, PCWSTR, w},
+    core::{GUID, HSTRING, PCWSTR, PWSTR, w},
 };
 
 use super::tray_hook;
@@ -143,6 +147,7 @@ pub(super) const WM_TRAY_WHEEL: u32 = WM_APP + 4;
 pub(super) const WM_FLYOUT_DISMISS: u32 = WM_APP + 5;
 pub(super) const WM_SHELF_DISMISS: u32 = WM_APP + 6;
 const WM_REFRESH_ICON: u32 = WM_APP + 7;
+const WM_UPDATE_PHONE: u32 = WM_APP + 8;
 const WM_PASTE_MSG: u32 = 0x0302;
 const TIMER_MOUSE_HOOK: usize = 1;
 /// A click waiting to see if it's the start of a double-click.
@@ -158,6 +163,9 @@ const HOTKEY_PALETTE_ID: i32 = 103;
 const HOTKEY_SHELF_ID: i32 = 104;
 const HOTKEY_OTP_ID: i32 = 105;
 const ICON_ID: u32 = 1;
+/// The second, independent phone-status icon in the notification area.
+const PHONE_ICON_ID: u32 = 2;
+const NOTIFY_ICON_SETTINGS_KEY: &str = r"Control Panel\NotifyIconSettings";
 const CMD_OPEN: u32 = 1;
 const CMD_FIND_PHONE: u32 = 2;
 const CMD_QUIT: u32 = 3;
@@ -187,6 +195,26 @@ static WHEEL_ENABLED: AtomicBool = AtomicBool::new(false);
 static LAST_EXTERNAL_FOREGROUND: Mutex<Option<(isize, String)>> = Mutex::new(None);
 static HOTKEY_SPECS: Mutex<(String, String, String, String)> =
     Mutex::new((String::new(), String::new(), String::new(), String::new()));
+static PHONE_STATUS: OnceLock<Mutex<PhoneTrayStatus>> = OnceLock::new();
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PhoneTrayStatus {
+    name: String,
+    online: bool,
+    battery: i32,
+    charging: bool,
+    path: String,
+}
+
+impl Default for PhoneTrayStatus {
+    fn default() -> Self {
+        Self { name: String::new(), online: false, battery: -1, charging: false, path: String::new() }
+    }
+}
+
+fn phone_status() -> &'static Mutex<PhoneTrayStatus> {
+    PHONE_STATUS.get_or_init(|| Mutex::new(PhoneTrayStatus::default()))
+}
 /// The keys that type the newest one-time code; empty while that's off.
 static OTP_HOTKEY: Mutex<String> = Mutex::new(String::new());
 
@@ -196,6 +224,8 @@ thread_local! {
     static CAN_FIND_PHONE: Cell<bool> = const { Cell::new(false) };
     static TOOLTIP: RefCell<String> = const { RefCell::new(String::new()) };
     static ICON: Cell<HICON> = Cell::new(HICON::default());
+    static PHONE_ICON: Cell<HICON> = Cell::new(HICON::default());
+    static PHONE_ICON_LOOK: Cell<Option<PhoneIconLook>> = const { Cell::new(None) };
     /// What the icon in `ICON` was drawn for, so a redraw that would draw
     /// the same pixels is skipped.
     static ICON_LOOK: Cell<Option<IconLook>> = const { Cell::new(None) };
@@ -893,6 +923,8 @@ impl Tray {
         };
         ICON.with(|i| i.set(create_icon(IconLook::current()).unwrap_or_default()));
         add_icon(hwnd);
+        refresh_phone_icon(hwnd, true);
+        promote_phone_icon();
         Ok(Tray { hwnd })
     }
 
@@ -927,6 +959,7 @@ impl Drop for Tray {
         CLICKS.with(|c| *c.borrow_mut() = tray_clicks::Dispatcher::default());
         MIDDLE_LOOK.with(|l| l.set(None));
         let data = icon_data(self.hwnd);
+        let phone_data = phone_icon_data(self.hwnd);
         // SAFETY: removing our own icon, hotkeys, event hook, timer, and destroying our own window/icon.
         unsafe {
             if had_session {
@@ -944,11 +977,17 @@ impl Drop for Tray {
                 let _ = UnhookWinEvent(hook);
             }
             let _ = Shell_NotifyIconW(NIM_DELETE, &data);
+            let _ = Shell_NotifyIconW(NIM_DELETE, &phone_data);
             let _ = DestroyWindow(self.hwnd);
             let icon = ICON.with(|i| i.replace(HICON::default()));
             if !icon.is_invalid() {
                 let _ = DestroyIcon(icon);
             }
+            let phone_icon = PHONE_ICON.with(|i| i.replace(HICON::default()));
+            if !phone_icon.is_invalid() {
+                let _ = DestroyIcon(phone_icon);
+            }
+            PHONE_ICON_LOOK.with(|l| l.set(None));
         }
         HANDLER.with(|h| *h.borrow_mut() = None);
     }
@@ -1129,6 +1168,399 @@ pub(super) fn icon_from_rgba(rgba: &[u8], size: usize) -> windows::core::Result<
         let _ = DeleteObject(mask.into());
         icon
     }
+}
+
+/// Native second tray icon: a phone outline with a battery-level bar (green,
+/// red when low, blue while charging) and a charging bolt. Offline draws a
+/// grey outline. Colours follow the taskbar's light/dark/high-contrast ink.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PhoneIconLook {
+    size: usize,
+    ink: [u8; 3],
+    high_contrast: bool,
+    online: bool,
+    battery: i32,
+    charging: bool,
+}
+
+fn phone_icon_look() -> PhoneIconLook {
+    let high_contrast = super::high_contrast_ink();
+    let status = phone_status().lock().map(|s| s.clone()).unwrap_or_default();
+    let battery = if status.battery < 0 { -1 } else { status.battery.clamp(0, 100) };
+    PhoneIconLook {
+        size: tray_icon_size(),
+        ink: high_contrast.unwrap_or_else(taskbar_ink),
+        high_contrast: high_contrast.is_some(),
+        online: status.online,
+        battery,
+        charging: status.online && status.charging,
+    }
+}
+
+fn create_phone_icon(look: PhoneIconLook) -> windows::core::Result<HICON> {
+    let rgba = render_phone_icon(&look, look.size);
+    icon_from_rgba(&rgba, look.size)
+}
+
+fn phone_sdf(x: f32, y: f32, cx: f32, cy: f32, hx: f32, hy: f32, radius: f32) -> f32 {
+    let qx = (x - cx).abs() - (hx - radius);
+    let qy = (y - cy).abs() - (hy - radius);
+    let outside = (qx.max(0.0) * qx.max(0.0) + qy.max(0.0) * qy.max(0.0)).sqrt();
+    outside + qx.max(qy).min(0.0) - radius
+}
+
+fn inside_polygon(x: f32, y: f32, points: &[(f32, f32)]) -> bool {
+    let mut inside = false;
+    let mut j = points.len() - 1;
+    for i in 0..points.len() {
+        let (xi, yi) = points[i];
+        let (xj, yj) = points[j];
+        if (yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+fn render_phone_icon(look: &PhoneIconLook, size: usize) -> Vec<u8> {
+    let mut out = vec![0u8; size * size * 4];
+    if size == 0 {
+        return out;
+    }
+    let samples = 4usize;
+    let total = (samples * samples) as f32;
+    let ink = look.ink;
+    let outline = if look.online || look.high_contrast { ink } else { [0x8c, 0x8c, 0x8c] };
+    let fill = if look.high_contrast {
+        ink
+    } else if look.charging {
+        [0x3c, 0xc8, 0xff]
+    } else if look.battery >= 0 && look.battery <= 20 {
+        [0xff, 0x62, 0x58]
+    } else {
+        [0x42, 0xd1, 0x66]
+    };
+    let bolt = [(0.55, 0.20), (0.39, 0.51), (0.49, 0.51), (0.45, 0.80), (0.63, 0.44), (0.53, 0.44)];
+    let fraction = if look.online && look.battery > 0 { look.battery as f32 / 100.0 } else { 0.0 };
+    let bottom = 0.80f32;
+    let top = bottom - 0.44 * fraction;
+    let stroke = 0.052f32;
+    for py in 0..size {
+        for px in 0..size {
+            let mut sum = [0f32; 4];
+            for sy in 0..samples {
+                for sx in 0..samples {
+                    let x = (px as f32 + (sx as f32 + 0.5) / samples as f32) / size as f32;
+                    let y = (py as f32 + (sy as f32 + 0.5) / samples as f32) / size as f32;
+                    let mut rgb = [0f32; 3];
+                    let mut alpha = 0f32;
+                    if look.online && look.battery > 0 && y >= top && y <= bottom {
+                        let cy = (top + bottom) / 2.0;
+                        let hy = ((bottom - top) / 2.0).max(0.005);
+                        if phone_sdf(x, y, 0.5, cy, 0.085, hy, 0.02) <= 0.0 {
+                            rgb = [fill[0] as f32, fill[1] as f32, fill[2] as f32];
+                            alpha = 1.0;
+                        }
+                    }
+                    if look.charging && inside_polygon(x, y, &bolt) {
+                        rgb = [ink[0] as f32, ink[1] as f32, ink[2] as f32];
+                        alpha = 1.0;
+                    }
+                    if phone_sdf(x, y, 0.5, 0.5, 0.28, 0.44, 0.10).abs() <= stroke {
+                        rgb = [outline[0] as f32, outline[1] as f32, outline[2] as f32];
+                        alpha = 1.0;
+                    }
+                    for c in 0..3 {
+                        sum[c] += rgb[c] * alpha;
+                    }
+                    sum[3] += alpha;
+                }
+            }
+            let a = sum[3] / total;
+            if sum[3] > 0.0 {
+                let i = (py * size + px) * 4;
+                out[i] = (sum[0] / sum[3]).round().clamp(0.0, 255.0) as u8;
+                out[i + 1] = (sum[1] / sum[3]).round().clamp(0.0, 255.0) as u8;
+                out[i + 2] = (sum[2] / sum[3]).round().clamp(0.0, 255.0) as u8;
+                out[i + 3] = (a * 255.0).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    out
+}
+
+fn phone_transport_label(path: &str) -> &'static str {
+    match path.to_ascii_lowercase().as_str() {
+        "lan" | "wifi" => "Wi‑Fi",
+        "usb" => "USB",
+        "usbnet" => "USB 网络",
+        "bluetooth" => "蓝牙",
+        "relay" => "远程",
+        "connecting" => "连接中…",
+        _ => "在线",
+    }
+}
+
+fn phone_tooltip(status: &PhoneTrayStatus) -> String {
+    if !status.online {
+        return if status.path.eq_ignore_ascii_case("connecting") {
+            "手机 · 连接中…".to_owned()
+        } else {
+            "手机 · 离线".to_owned()
+        };
+    }
+    let name = status.name.trim();
+    let name = if name.is_empty() { "手机" } else { name };
+    let mut parts = vec!["手机".to_owned(), name.to_owned(), phone_transport_label(&status.path).to_owned()];
+    if status.battery >= 0 {
+        parts.push(format!("电量 {}%", status.battery.clamp(0, 100)));
+        if status.charging {
+            parts.push("充电中".to_owned());
+        }
+    }
+    parts.join(" · ")
+}
+
+fn phone_icon_data(hwnd: HWND) -> NOTIFYICONDATAW {
+    let mut data = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: PHONE_ICON_ID,
+        uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP,
+        uCallbackMessage: CALLBACK_MESSAGE,
+        hIcon: PHONE_ICON.with(Cell::get),
+        ..Default::default()
+    };
+    let status = phone_status().lock().map(|s| s.clone()).unwrap_or_default();
+    let tip = phone_tooltip(&status);
+    let wide: Vec<u16> = tip.encode_utf16().take(data.szTip.len() - 1).collect();
+    data.szTip[..wide.len()].copy_from_slice(&wide);
+    data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
+    data
+}
+
+fn refresh_phone_icon(hwnd: HWND, add_if_missing: bool) {
+    let look = phone_icon_look();
+    if PHONE_ICON_LOOK.with(Cell::get) != Some(look) || PHONE_ICON.with(Cell::get).is_invalid() {
+        let old = PHONE_ICON.with(|i| i.replace(create_phone_icon(look).unwrap_or_default()));
+        PHONE_ICON_LOOK.with(|l| l.set(Some(look)));
+        if !old.is_invalid() {
+            // SAFETY: `old` belonged to this thread and was just replaced.
+            let _ = unsafe { DestroyIcon(old) };
+        }
+    }
+    let data = phone_icon_data(hwnd);
+    // SAFETY: `data` is fully initialized for our phone icon.
+    unsafe {
+        let modified = Shell_NotifyIconW(NIM_MODIFY, &data).as_bool();
+        if !modified && add_if_missing && Shell_NotifyIconW(NIM_ADD, &data).as_bool() {
+            let _ = Shell_NotifyIconW(NIM_SETVERSION, &data);
+        }
+    }
+}
+
+pub fn set_phone_status(name: &str, online: bool, battery: i32, charging: bool, path: &str) {
+    let next = PhoneTrayStatus {
+        name: name.to_owned(),
+        online,
+        battery: if battery < 0 { -1 } else { battery.min(100) },
+        charging,
+        path: path.to_owned(),
+    };
+    {
+        let mut current = phone_status().lock().unwrap_or_else(|e| e.into_inner());
+        if *current == next {
+            return;
+        }
+        *current = next;
+    }
+    let raw = TRAY_HWND.load(Ordering::Acquire);
+    if raw != 0 {
+        // SAFETY: posts a status refresh to our tray window on the GUI thread.
+        unsafe {
+            let _ = PostMessageW(Some(HWND(raw as *mut _)), WM_UPDATE_PHONE, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+fn reg_string_value(key: HKEY, name: &str) -> Option<String> {
+    let mut kind = REG_VALUE_TYPE::default();
+    let mut data = [0u8; 1024];
+    let mut len = data.len() as u32;
+    // SAFETY: valid key; the buffer and its byte length are both supplied.
+    let result = unsafe {
+        RegQueryValueExW(
+            key,
+            &HSTRING::from(name),
+            None,
+            Some(&mut kind),
+            Some(data.as_mut_ptr()),
+            Some(&mut len),
+        )
+    };
+    if result.is_err() || kind.0 != REG_SZ.0 || len == 0 {
+        return None;
+    }
+    let units = len as usize / 2;
+    let units = units.min(data.len() / 2);
+    // SAFETY: `data[..len]` holds UTF-16 code units written by the registry.
+    let mut text = String::from_utf16_lossy(unsafe {
+        std::slice::from_raw_parts(data.as_ptr().cast::<u16>(), units)
+    });
+    while text.ends_with('\0') {
+        text.pop();
+    }
+    Some(text)
+}
+
+fn reg_dword_value(key: HKEY, name: &str) -> Option<u32> {
+    let mut kind = REG_VALUE_TYPE::default();
+    let mut data = [0u8; 4];
+    let mut len = data.len() as u32;
+    // SAFETY: valid key; 4-byte buffer and its byte length are supplied.
+    let result = unsafe {
+        RegQueryValueExW(
+            key,
+            &HSTRING::from(name),
+            None,
+            Some(&mut kind),
+            Some(data.as_mut_ptr()),
+            Some(&mut len),
+        )
+    };
+    if result.is_err() || kind.0 != REG_DWORD.0 || len != 4 {
+        return None;
+    }
+    Some(u32::from_le_bytes(data))
+}
+
+/// Windows 11 remembers per-icon taskbar visibility in
+/// `HKCU\Control Panel\NotifyIconSettings` (one subkey per icon, with
+/// ExecutablePath/UID and IsPromoted). Set IsPromoted=1 once for our own
+/// phone icon (UID 2) if Windows has not recorded an explicit choice; leave
+/// an existing 0 alone so the user's "hide" choice is respected.
+fn promote_phone_icon() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let exe = exe.to_string_lossy().replace('/', "\\").to_lowercase();
+    std::thread::spawn(move || {
+        for _ in 0..80 {
+            if promote_phone_icon_once(&exe) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+}
+
+fn promote_phone_icon_once(exe_lower: &str) -> bool {
+    let mut root = HKEY::default();
+    // SAFETY: opens a key under HKCU with a valid path; closed before return.
+    if unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            &HSTRING::from(NOTIFY_ICON_SETTINGS_KEY),
+            None,
+            KEY_READ,
+            &mut root,
+        )
+    }
+    .is_err()
+    {
+        return false;
+    }
+    let mut index = 0u32;
+    let mut found = false;
+    loop {
+        let mut name = [0u16; 256];
+        let mut len = name.len() as u32;
+        // SAFETY: valid open key and a live name buffer.
+        let result = unsafe {
+            RegEnumKeyExW(
+                root,
+                index,
+                Some(PWSTR(name.as_mut_ptr())),
+                &mut len,
+                None,
+                None,
+                None,
+                None,
+            )
+        };
+        if result.is_err() {
+            break;
+        }
+        index += 1;
+        let subname = String::from_utf16_lossy(&name[..len as usize]);
+        let mut sub = HKEY::default();
+        // SAFETY: subkey name from the enumeration above.
+        if unsafe {
+            RegOpenKeyExW(
+                root,
+                &HSTRING::from(subname),
+                None,
+                KEY_READ | KEY_SET_VALUE,
+                &mut sub,
+            )
+        }
+        .is_err()
+        {
+            continue;
+        }
+        let path_matches = reg_string_value(sub, "ExecutablePath").is_some_and(|p| {
+            // Installed copies are recorded as
+            // `{KNOWNFOLDERID}\Nectarlink\nectarlink-desktop.exe`, not as the
+            // expanded Program Files path current_exe() returns. Normalise
+            // both before comparing so the phone icon is actually promoted.
+            let expanded = super::taskbar_apps::expand_known_folder_prefix(p.trim().trim_matches('"'));
+            expanded.replace('/', "\\").eq_ignore_ascii_case(exe_lower)
+        });
+        if path_matches && reg_dword_value(sub, "UID") == Some(PHONE_ICON_ID) {
+            let promoted = reg_dword_value(sub, "IsPromoted");
+            // IsPromoted=0 can be Windows' default after re-adding an icon or
+            // the user explicitly hiding it. Our own marker remembers that we
+            // already promoted it once; only an unpromoted, unmarked icon gets
+            // promoted, so a later explicit hide (0 with the marker) is kept.
+            let already_marked = reg_dword_value(sub, "ForkPhonePromoted") == Some(1);
+            if promoted != Some(1) && !already_marked {
+                let one = 1u32.to_le_bytes();
+                // SAFETY: writes DWORD values to our own icon's settings key.
+                let _ = unsafe {
+                    RegSetValueExW(sub, &HSTRING::from("IsPromoted"), None, REG_DWORD, Some(&one))
+                };
+                let _ = unsafe {
+                    RegSetValueExW(
+                        sub,
+                        &HSTRING::from("ForkPhonePromoted"),
+                        None,
+                        REG_DWORD,
+                        Some(&one),
+                    )
+                };
+            } else if !already_marked {
+                let one = 1u32.to_le_bytes();
+                // SAFETY: writes our marker beside IsPromoted=1.
+                let _ = unsafe {
+                    RegSetValueExW(
+                        sub,
+                        &HSTRING::from("ForkPhonePromoted"),
+                        None,
+                        REG_DWORD,
+                        Some(&one),
+                    )
+                };
+            }
+            found = true;
+        }
+        // SAFETY: sub was opened above.
+        let _ = unsafe { RegCloseKey(sub) };
+        if found {
+            break;
+        }
+    }
+    // SAFETY: root was opened above.
+    let _ = unsafe { RegCloseKey(root) };
+    found
 }
 
 fn emit(event: TrayEvent) {
@@ -1425,11 +1857,20 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             // NOTIFYICON_VERSION_4: the event is in LOWORD(lParam) and the
             // anchor point in wParam.
             let event = (lparam.0 & 0xFFFF) as u32;
+            let icon_id = ((lparam.0 >> 16) & 0xFFFF) as u32;
             let x = i32::from((wparam.0 & 0xFFFF) as i16);
             let y = i32::from(((wparam.0 >> 16) & 0xFFFF) as i16);
             let pt = POINT { x, y };
             if x != 0 || y != 0 {
                 LAST_ANCHOR_PT.with(|p| p.set(Some(pt)));
+            }
+            if icon_id == PHONE_ICON_ID {
+                match event {
+                    NIN_SELECT | NIN_KEYSELECT => emit(TrayEvent::PhonePanel),
+                    WM_CONTEXTMENU => open_menu(hwnd, pt),
+                    _ => {}
+                }
+                return LRESULT(0);
             }
             match event {
                 NIN_SELECT => {
@@ -1573,6 +2014,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         }
         WM_REFRESH_ICON => {
             refresh_icon();
+            refresh_phone_icon(hwnd, true);
+            LRESULT(0)
+        }
+        WM_UPDATE_PHONE => {
+            refresh_phone_icon(hwnd, true);
             LRESULT(0)
         }
         WM_HOTKEY => {
@@ -1619,12 +2065,14 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             // off, or the scale may have changed; nothing is redrawn if the
             // icon would look the same.
             refresh_icon();
+            refresh_phone_icon(hwnd, true);
             LRESULT(0)
         }
         // A scale or display change: the taskbar may want another size. This
         // window is never shown, so it takes no suggested size.
         WM_DPICHANGED | WM_DISPLAYCHANGE => {
             refresh_icon();
+            refresh_phone_icon(hwnd, true);
             LRESULT(0)
         }
         // Explorer restarted: the tray is new and our icon must be re-added,
@@ -1632,6 +2080,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
         m if m != 0 && m == TASKBAR_CREATED.with(Cell::get) => {
             refresh_icon();
             add_icon(hwnd);
+            refresh_phone_icon(hwnd, true);
             LRESULT(0)
         }
         // SAFETY: default handling for everything else.

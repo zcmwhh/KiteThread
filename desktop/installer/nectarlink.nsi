@@ -577,71 +577,10 @@ Section "Install"
   nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall delete rule name="${FIREWALL_RULE}" dir=in'
   nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="${FIREWALL_RULE}" dir=in action=allow program="$INSTDIR\${EXE}" enable=yes profile=private,domain description="Lets paired phones connect to NectarLink."'
 
-  ; Updates without an administrator prompt: a task that runs this app as
-  ; SYSTEM to install a newer release (desktop/app/src/updater.rs). Only
-  ; SYSTEM and administrators may change it; signed-in users may read and
-  ; start it. Registered with schtasks from a task definition rather than
-  ; PowerShell, which security software can hold up without a word, leaving
-  ; setup stuck at this step.
+  ; Fork: no upstream auto-update task. Remove one left by an earlier
+  ; upstream install; updates are manual via the local installer.
   !insertmacro Progress "step updates"
-  ; Shared folder for update downloads and channel choice: any signed-in user
-  ; on this PC may update them, and the update task checks the download's
-  ; SHA-256 in SystemTemp before running it.
-  ; Owned by administrators, and set on the folder alone: never /T, which
-  ; would follow a junction a user put inside to wherever it points. Users
-  ; may add files and folders and change what's in it, but not delete or
-  ; replace the folder itself, so it can't become a junction to somewhere
-  ; else later. A link already there is removed first, and /L never follows
-  ; one, so these grants can't land on another folder.
-  !insertmacro RemoveIfLink "$APPDATA\${APP}"
-  !insertmacro RemoveIfLink "$APPDATA\${APP}\updates"
-  CreateDirectory "$APPDATA\${APP}\updates"
-  nsExec::Exec '"$SYSDIR\icacls.exe" "$APPDATA\${APP}" /L /setowner *S-1-5-32-544'
-  nsExec::Exec '"$SYSDIR\icacls.exe" "$APPDATA\${APP}" /L /reset'
-  nsExec::Exec '"$SYSDIR\icacls.exe" "$APPDATA\${APP}" /L /inheritance:r /grant *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(RX,WD,AD) *S-1-5-32-545:(OI)(CI)(IO)M'
-  ; The downloads folder in it the same way: users change what's in it, but
-  ; can't delete it and put a junction in its place.
-  nsExec::Exec '"$SYSDIR\icacls.exe" "$APPDATA\${APP}\updates" /L /setowner *S-1-5-32-544'
-  nsExec::Exec '"$SYSDIR\icacls.exe" "$APPDATA\${APP}\updates" /L /inheritance:r /grant *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(RX,WD,AD) *S-1-5-32-545:(OI)(CI)(IO)M'
-  ${If} $AdminOnly != 1
-    ; Updates ask for permission in this folder (see the top of this file).
-    nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /TN "Nectarlink Update" /F'
-    Goto updates_done
-  ${EndIf}
-  InitPluginsDir
-  ${WordReplace} "$INSTDIR" "&" "&amp;" "+" $1
-  FileOpen $0 "$PLUGINSDIR\update-task.xml" w
-  FileWriteUTF16LE /BOM $0 '<?xml version="1.0" encoding="UTF-16"?>$\r$\n'
-  FileWriteUTF16LE $0 '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">$\r$\n'
-  FileWriteUTF16LE $0 '  <RegistrationInfo>$\r$\n'
-  FileWriteUTF16LE $0 '    <Description>Installs new versions of NectarLink from its GitHub releases.</Description>$\r$\n'
-  FileWriteUTF16LE $0 '    <SecurityDescriptor>D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;AU)</SecurityDescriptor>$\r$\n'
-  FileWriteUTF16LE $0 '  </RegistrationInfo>$\r$\n'
-  FileWriteUTF16LE $0 '  <Principals>$\r$\n'
-  FileWriteUTF16LE $0 '    <Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal>$\r$\n'
-  FileWriteUTF16LE $0 '  </Principals>$\r$\n'
-  FileWriteUTF16LE $0 '  <Settings>$\r$\n'
-  FileWriteUTF16LE $0 '    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>$\r$\n'
-  FileWriteUTF16LE $0 '    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>$\r$\n'
-  FileWriteUTF16LE $0 '    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>$\r$\n'
-  FileWriteUTF16LE $0 '    <AllowStartOnDemand>true</AllowStartOnDemand>$\r$\n'
-  FileWriteUTF16LE $0 '    <Enabled>true</Enabled>$\r$\n'
-  FileWriteUTF16LE $0 '    <ExecutionTimeLimit>PT30M</ExecutionTimeLimit>$\r$\n'
-  FileWriteUTF16LE $0 '  </Settings>$\r$\n'
-  FileWriteUTF16LE $0 '  <Actions Context="Author">$\r$\n'
-  FileWriteUTF16LE $0 '    <Exec><Command>"$1\${EXE}"</Command><Arguments>--update-service</Arguments></Exec>$\r$\n'
-  FileWriteUTF16LE $0 '  </Actions>$\r$\n'
-  FileWriteUTF16LE $0 '</Task>$\r$\n'
-  FileClose $0
-  nsExec::Exec '"$SYSDIR\schtasks.exe" /Create /TN "Nectarlink Update" /XML "$PLUGINSDIR\update-task.xml" /F'
-  ; Where each account keeps its "off" for updates that install by
-  ; themselves: HKLM\Software\${APP}\UpdateOff, to which every account may
-  ; add a key of its own that only it and administrators can delete
-  ; (desktop/app/src/win/update_off.rs). Run from this folder, which only
-  ; administrators can change. Without it the task installs nothing and
-  ; updates ask for an administrator.
-  nsExec::Exec '"$INSTDIR\${EXE}" --set-up-update-choices'
-  updates_done:
+  nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /TN "Nectarlink Update" /F'
 
   !insertmacro Progress "step shortcuts"
   CreateShortCut "$SMPROGRAMS\${DISPLAY}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0 "" "" "Your phone, on your PC"

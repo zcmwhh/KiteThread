@@ -68,9 +68,11 @@
 //!   kept. Apps whose window title does not contain their display name but
 //!   whose AUMID matches now switch correctly instead of launching again.
 //! * Each [`TaskbarApp`] carries a real Shell icon as a `data:image/png;base64`
-//!   URL (`iconUrl`). It is extracted from the app's executable when one is
-//!   known (a path-style Appid, or the running process of a packaged app's
-//!   AUMID) and is empty otherwise, in which case the wheel shell keeps its
+//!   URL (`iconUrl`). A path-style Appid is read from its executable. An AUMID
+//!   is resolved through the Shell's `shell:AppsFolder\<AUMID>` namespace, so a
+//!   pinned packaged/UWP app that is not running still gets its icon; if that
+//!   fails, the running process's executable is used as a fallback. Only when
+//!   both fail is the field empty, in which case the wheel shell keeps its
 //!   fallback glyph. See `taskbar_apps_icon.rs` for cost and caching.
 
 #![allow(unsafe_code)]
@@ -487,10 +489,15 @@ fn read_exe_meta(path: &str) -> ExeMeta {
     meta
 }
 
-/// Fills [`TaskbarApp::icon_url`] for every app whose executable can be found:
-/// a path-style Appid is used directly; a packaged app's AUMID is mapped to the
-/// executable of a currently running process with the same AUMID. Anything
-/// else keeps an empty icon (the page's fallback glyph).
+/// Fills [`TaskbarApp::icon_url`] for every app it can resolve.
+///
+/// * A path-style Appid is used directly (its executable's Shell icon).
+/// * An AUMID is resolved through `shell:AppsFolder\<AUMID>` first, which works
+///   for packaged/UWP apps and Win32 shortcut apps whether or not they are
+///   running. If the Shell namespace cannot resolve it, the executable of a
+///   currently running process with the same AUMID is used as a fallback.
+///
+/// Anything unresolved keeps an empty icon (the page's fallback glyph).
 fn fill_icons(apps: &mut [TaskbarApp]) {
     if apps.is_empty() {
         return;
@@ -521,15 +528,23 @@ fn fill_icons(apps: &mut [TaskbarApp]) {
             }
         }
         for app in apps.iter_mut() {
-            let exe = if is_path_style_app_id(&app.app_id) {
+            if is_path_style_app_id(&app.app_id) {
                 let path = PathBuf::from(expand_environment(app.app_id.trim()));
-                path.is_file().then(|| path.to_string_lossy().into_owned())
-            } else {
-                aumid_exe.get(&app.app_id.to_lowercase()).cloned()
-            };
-            if let Some(exe) = exe {
-                app.icon_url = icon::icon_data_url_for_exe(&exe);
+                if path.is_file() {
+                    app.icon_url = icon::icon_data_url_for_exe(path.to_string_lossy().as_ref());
+                }
+                continue;
             }
+            // AUMID: prefer the Shell namespace icon. This is the only path that
+            // covers a pinned app that is not running; the running-process map
+            // below is just a fallback.
+            let mut icon_url = icon::icon_data_url_for_aumid(&app.app_id);
+            if icon_url.is_empty() {
+                if let Some(exe) = aumid_exe.get(&app.app_id.to_lowercase()) {
+                    icon_url = icon::icon_data_url_for_exe(exe);
+                }
+            }
+            app.icon_url = icon_url;
         }
     });
 }
@@ -549,7 +564,7 @@ fn expand_environment(text: &str) -> String {
 /// `{6D809377-6AF0-444B-8957-A3773F02200E}\Tencent\Weixin\Weixin.exe`).
 /// Resolve that folder before tests such as `Path::exists()`, icon lookup and
 /// ShellExecuteW; otherwise pinned apps that are not running can never launch.
-fn expand_known_folder_prefix(text: &str) -> String {
+pub(crate) fn expand_known_folder_prefix(text: &str) -> String {
     let trimmed = text.trim();
     if let Some(rest) = trimmed.strip_prefix('{') {
         if let Some(end) = rest.find('}') {

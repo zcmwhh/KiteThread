@@ -475,6 +475,9 @@ struct Options {
     data_dir: Option<PathBuf>,
     /// Start in the tray without opening the window (autostart).
     minimized: bool,
+    /// Wait for this process to exit before taking the single-instance slot.
+    /// Used by "restart as administrator" in the QuickWheel settings.
+    wait_for_pid: Option<u32>,
     /// Started by the updater's relauncher, as the new version.
     updated: bool,
     /// `--send-to <device> <files…>`: Explorer's "Send to" menu.
@@ -610,6 +613,10 @@ fn parse_options_from<I: IntoIterator<Item = std::ffi::OsString>>(iter: I) -> Op
             Some("--minimized") => {
                 in_share = false;
                 options.minimized = true;
+            }
+            Some("--wait-for-pid") => {
+                in_share = false;
+                options.wait_for_pid = args.next().and_then(|arg| arg.to_str()?.parse().ok());
             }
             Some("--quit") => {
                 in_share = false;
@@ -1069,6 +1076,26 @@ fn main() -> ExitCode {
 
     if options.uninstall {
         uninstall();
+    }
+    if let Some(old_pid) = options.wait_for_pid {
+        // Started by `restartAsAdmin`: the old, non-elevated instance is
+        // quitting after passing us the UAC prompt. Wait for it to release the
+        // single-instance lock before we try to become the primary instance.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while std::time::Instant::now() < deadline {
+            #[cfg(windows)]
+            {
+                if !crate::platform::elevated::process_exists(old_pid) {
+                    break;
+                }
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = old_pid;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(120));
+        }
     }
     let share_payload =
         options.share.clone().or_else(|| platform::share_target::take_activated_share(&data_dir));

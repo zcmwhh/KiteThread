@@ -76,6 +76,15 @@ pub const TOAST_GROUP: &str = "update";
 pub const ACTION_UPDATE: &str = "update";
 const AVAILABLE_TOAST_KEY: &str = "available";
 
+/// This fork doesn't connect to the upstream update source
+/// (`github.com/thtbee/nectarlink` / `raw.githubusercontent.com/thtbee/nectarlink`).
+/// Updates are installed by hand from a local installer, so every update entry
+/// point ([`start`], [`check_soon`], [`check_now`], [`run_service`],
+/// [`run_elevated`], [`install`], [`stage`]) returns early and no check,
+/// download or install ever reaches upstream. [`can_update`] reads `false`, so
+/// Settings treats this copy as one that doesn't update itself.
+pub const FORK_MANUAL_UPDATE: bool = true;
+
 /// A newer build.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Update {
@@ -348,6 +357,9 @@ fn read_service_channel() -> Option<Channel> {
 
 /// Checks soon (at most every [`MIN_BETWEEN`]), not waiting for the next turn.
 pub fn check_soon() {
+    if FORK_MANUAL_UPDATE {
+        return;
+    }
     let (soon, wake) = &SOON;
     *soon.lock().unwrap_or_else(|e| e.into_inner()) = true;
     wake.notify_all();
@@ -402,6 +414,10 @@ pub fn set_machine_auto(on: bool, chosen: bool) {
 /// `pacman` and `rpm` and waits for them: keep it off the GUI thread, which
 /// reads [`can_update_known`] instead.
 pub fn can_update() -> bool {
+    if FORK_MANUAL_UPDATE {
+        // This fork installs updates by hand from a local installer.
+        return false;
+    }
     #[cfg(target_os = "linux")]
     if linux_install_kind() == LinuxInstallKind::ExternallyManaged {
         return false;
@@ -446,7 +462,7 @@ pub fn can_install_unattended() -> bool {
 /// Whether this copy updates itself is found on that thread, never the caller's.
 pub fn start() {
     let spawned = std::thread::Builder::new().name("updates".into()).spawn(|| {
-        if !can_update() {
+        if FORK_MANUAL_UPDATE || !can_update() {
             // No update checks here, but the daily count and a report that
             // couldn't be sent still go.
             std::thread::sleep(FIRST_CHECK);
@@ -509,6 +525,9 @@ pub fn start() {
 /// Checks now (blocking). `told`: the user asked, so say "up to date" too.
 /// Returns what to tell the user.
 pub fn check_now(told: bool) -> Option<String> {
+    if FORK_MANUAL_UPDATE {
+        return None;
+    }
     if CHECKING.swap(true, Ordering::AcqRel) {
         return None;
     }
@@ -953,6 +972,9 @@ fn prepare_install() -> Option<(u64, Update)> {
 /// which asks for administrator rights. Blocking. Returns what went wrong, in
 /// words for the user. On success the app is about to quit for the installer.
 pub fn install(progress: impl FnMut(u64, u64)) -> Result<(), String> {
+    if FORK_MANUAL_UPDATE {
+        return Err(tr!("Updater", "There's no update to install."));
+    }
     let no_update = || tr!("Updater", "There's no update to install.");
     let (started, update) = prepare_install().ok_or_else(no_update)?;
     let staged = stage(&update, progress).map_err(|e| {
@@ -1141,6 +1163,9 @@ fn sha256_read(mut reader: impl std::io::Read) -> std::io::Result<String> {
 /// cut short before), checks it, and returns its path. Reuses one already
 /// downloaded and checked.
 pub fn stage(update: &Update, progress: impl FnMut(u64, u64)) -> Result<PathBuf, StageError> {
+    if FORK_MANUAL_UPDATE {
+        return Err(StageError::Network("upstream updates are disabled in this fork".into()));
+    }
     let expected = update.sha256.clone();
     #[cfg(not(windows))]
     let dir = prepare_unix_staging_dir()?;
@@ -1309,6 +1334,10 @@ fn relauncher_script(exe: &str, version: &str, arguments: &str) -> String {
 /// release if it's newer than this copy. Writes what it did to `update.log`
 /// beside the program, where only administrators can write.
 pub fn run_service() -> ExitCode {
+    if FORK_MANUAL_UPDATE {
+        tracing::info!("upstream updates are disabled in this fork; nothing to install");
+        return ExitCode::SUCCESS;
+    }
     let log_path =
         std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("update.log")));
     let log = |message: &str| {
@@ -1339,6 +1368,10 @@ pub fn run_service() -> ExitCode {
 /// NectarLink, installed where only administrators can write, finds the
 /// release, and checks and runs a copy that only administrators can change.
 pub fn run_elevated(channel: Option<&str>) -> ExitCode {
+    if FORK_MANUAL_UPDATE {
+        tracing::info!("upstream updates are disabled in this fork; nothing to install");
+        return ExitCode::SUCCESS;
+    }
     if let Some(channel) = channel.and_then(Channel::parse) {
         *CHANNEL.lock().unwrap_or_else(|e| e.into_inner()) = Some(channel);
     }

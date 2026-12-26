@@ -60,7 +60,7 @@ Rectangle {
             muted: true
             wrapMode: Text.WordWrap
             text: Report.crashFixedIn !== ""
-                ? qsTr("This crash is fixed in NectarLink %1. Update to get the fix.").arg(Report.crashFixedIn)
+                ? qsTr("这个崩溃已在新版本 %1 修复；手脑互联 fork 请下载新的本地安装包手动升级。").arg(Report.crashFixedIn)
                 : Report.crashState === "failed"
                 ? qsTr("The crash report couldn't be sent. Use Look first to send it another way.")
                 : qsTr("A crash report helps fix it. It becomes a public issue on GitHub, with where in NectarLink it happened, your devices' versions, systems and models, their checks and how features have been doing.")
@@ -69,14 +69,6 @@ Rectangle {
             width: parent.width
             spacing: 8
             visible: !card.sent
-            Button {
-                visible: Report.crashFixedIn !== ""
-                text: qsTr("Update")
-                onClicked: {
-                    AppController.checkForUpdates()
-                    Report.crashDone(false)
-                }
-            }
             Button {
                 visible: Report.crashFixedIn === ""
                 text: qsTr("Send")

@@ -175,7 +175,6 @@ const QML: &[&str] = &[
     "qml/setup/SetupButton.qml",
     "qml/setup/SetupWindow.qml",
     // Hand-Brain fork: integrated QuickWheel, phone popups and taskbar widget.
-    "qml/wheel/PhoneTaskbarWidget.qml",
     "qml/wheel/QuickWheelWindow.qml",
     "qml/wheel/TaskbarPage.qml",
     "qml/wheel/WheelDisc.qml",

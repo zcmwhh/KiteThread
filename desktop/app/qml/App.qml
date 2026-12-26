@@ -326,38 +326,26 @@ QtObject {
         const value = DeviceList.roleAt(row, "path")
         return value === undefined || value === null ? "" : String(value)
     }
-    readonly property Component phoneTaskbarComponent: Component {
-        PhoneTaskbarWidget {}
-    }
-    property var phoneTaskbarWidget: null
-    function syncPhoneTaskbarWidget() {
-        if (app.phoneTaskbarWidget)
+    // Native second phone tray icon (Windows): push the selected phone's
+    // current state to the Rust shell-notify thread. The old borderless
+    // PhoneTaskbarWidget overlay is retired; Rust owns the phone icon next
+    // to the NectarLink tray icon, including DPI/theme adaptation, tooltip
+    // and the Windows 11 taskbar-promotion setting.
+    function syncPhoneTray() {
+        if (typeof AppController.setPhoneTrayStatus !== "function")
             return
-        const w = app.phoneTaskbarComponent.createObject(app)
-        if (!w) {
-            console.warn("PhoneTaskbarWidget createObject failed:", app.phoneTaskbarComponent.errorString())
-            return
-        }
-        w.deviceName = Qt.binding(() => app.taskbarPhoneName)
-        w.batteryPercent = Qt.binding(() => app.taskbarPhoneBattery)
-        w.charging = Qt.binding(() => app.taskbarPhoneCharging)
-        w.transport = Qt.binding(() => app.taskbarPhonePath)
-        w.lightMode = Qt.binding(() => !AppController.systemDark)
-        // The overlay sits in the taskbar band, just left of the system status
-        // cluster. Both values are tunable; Windows does not let a foreign
-        // window read the cluster's live bounds without native UI Automation.
-        w.edgeOffset = 236
-        w.taskbarGap = -44
-        w.suppressed = false
-        // Bind visibility last so the glyph appears only when the rest of the
-        // state is already in place.
-        w.connected = Qt.binding(() => app.taskbarPhoneOnline)
-        // Keep the icon in the taskbar even while the phone is offline (drawn
-        // grey), matching the requested taskbar status glyph. Previously this
-        // was false, so no HWND existed at all whenever no phone was online.
-        w.showWhenDisconnected = true
-        app.phoneTaskbarWidget = w
+        AppController.setPhoneTrayStatus(
+            app.taskbarPhoneName,
+            app.taskbarPhoneOnline,
+            app.taskbarPhoneBattery,
+            app.taskbarPhoneCharging,
+            app.taskbarPhonePath)
     }
+    onTaskbarPhoneNameChanged: app.syncPhoneTray()
+    onTaskbarPhoneOnlineChanged: app.syncPhoneTray()
+    onTaskbarPhoneBatteryChanged: app.syncPhoneTray()
+    onTaskbarPhoneChargingChanged: app.syncPhoneTray()
+    onTaskbarPhonePathChanged: app.syncPhoneTray()
 
     // The integrated QuickWheel: native hold gesture -> WheelSession ->
     // QuickWheelWindow and one rootless phone popup. It does not require the
@@ -476,6 +464,7 @@ QtObject {
     Component.onCompleted: {
         if (!app.wheelSession)
             app.wheelSession = app.wheelSessionComponent.createObject(app)
+        app.syncPhoneTray()
         Mirror.windowsChanged.connect(app.syncMirrorWindows)
         Mirror.focusRequested.connect(key => {
             const window = app.openMirrors[key]

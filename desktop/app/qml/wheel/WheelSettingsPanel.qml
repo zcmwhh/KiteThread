@@ -72,6 +72,15 @@ Column {
     // Whether the "系统快捷方式" manager is expanded. Managed entirely here:
     // the manager reads and writes the shortcut list through AppController.
     property bool shortcutsExpanded: false
+    // Windows: whether this process already has administrator rights. The
+    // admin-mode switch below requests a UAC restart (see restartAsAdmin).
+    readonly property bool runningAsAdmin: {
+        try {
+            return Boolean(AppController.isRunningAsAdmin())
+        } catch (e) {
+            return false
+        }
+    }
 
     // ---- Signals out ----
     signal triggerKeyPicked(string id)
@@ -576,6 +585,40 @@ Column {
     // ======================================================================
     // System shortcuts manager (add / edit / reorder the shortcuts page)
     // ======================================================================
+    Card {
+        width: parent.width
+
+        ListRow {
+            width: parent.width
+            iconPath: Icons.shield
+            title: qsTr("管理员模式")
+            description: panel.runningAsAdmin
+                ? qsTr("当前以管理员身份运行：任务管理器等管理员窗口前也能呼出快捷轮盘。")
+                : qsTr("打开后会重启并弹出 UAC 确认，让快捷轮盘在任务管理器等管理员窗口前也可用；取消 UAC 则保持普通权限。")
+            Toggle {
+                id: adminToggle
+                anchors.verticalCenter: parent.verticalCenter
+                compact: true
+                checked: panel.runningAsAdmin
+                enabled: !panel.runningAsAdmin
+                confirmTimeout: 60000
+                label: qsTr("管理员模式")
+                onToggled: (on) => {
+                    if (!on || panel.runningAsAdmin)
+                        return
+                    let ok = false
+                    try {
+                        ok = Boolean(AppController.restartAsAdmin())
+                    } catch (e) {
+                        ok = false
+                    }
+                    if (!ok)
+                        adminToggle.reject(qsTr("未获得管理员权限，已保持普通权限运行。"))
+                }
+            }
+        }
+    }
+
     Card {
         id: shortcutsCard
         width: parent.width

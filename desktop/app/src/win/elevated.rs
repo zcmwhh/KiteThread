@@ -11,7 +11,10 @@ use windows::{
         Foundation::{CloseHandle, ERROR_CANCELLED, HANDLE, WAIT_OBJECT_0},
         Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
         System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize},
-        System::Threading::{GetCurrentProcess, GetExitCodeProcess, OpenProcessToken, WaitForSingleObject},
+        System::Threading::{
+            GetCurrentProcess, GetExitCodeProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+            WaitForSingleObject,
+        },
         UI::{
             Shell::{
                 SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
@@ -101,6 +104,21 @@ pub fn is_elevated() -> bool {
     // SAFETY: opened above, closed once.
     let _ = unsafe { CloseHandle(token) };
     ok && elevation.TokenIsElevated != 0
+}
+
+/// Whether a process with this PID is still alive. Used while an elevated
+/// restart waits for the old (non-elevated) copy to release the single-instance
+/// lock before it starts.
+pub fn process_exists(pid: u32) -> bool {
+    // SAFETY: query-only handle; closed immediately. A failed open means the
+    // process is already gone (or access is denied for another reason).
+    unsafe {
+        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return false;
+        };
+        let _ = CloseHandle(handle);
+    }
+    true
 }
 
 /// Starts `program` with administrator rights (the UAC prompt).

@@ -20,18 +20,25 @@ v1.6.0 的 MIT 声明在 `LICENSES/MIT-QuickWheel.txt`。
 - 没有托盘的环境（部分 Linux 桌面）仍退出；未配对手机时也仍退出。
   退出请用托盘菜单。
 
-### 2. 单一托盘入口 + 任务栏手机状态挂件
+### 2. 原生托盘入口 + 独立手机托盘图标（2026-12-26 更新）
 
-- 没有新增托盘图标、没有第二套 WPF/.NET 托盘程序。NectarLink 原托盘
-  继续作为唯一应用托盘入口。
-- `qml/wheel/PhoneTaskbarWidget.qml` 是贴靠任务栏的独立顶层无边框窗口
-  （不是 `Shell_NotifyIcon`），绘制手机轮廓、电量填充、充电闪电、低电
-  量红色提示和断开灰色状态；悬停显示手机名、连接方式、电量和充电状态。
-  数据来自 `DeviceList` 的 `name/online/battery/charging/path` 角色。
-- 位置由 `edgeOffset`（默认 236 逻辑像素）与 `taskbarGap`（App.qml
-  中设为 -44）近似定位在任务栏状态区左侧。它不参与任务栏溢出、自动
-  隐藏或系统托盘图标布局，也不会检测全屏应用；`AppController` 目前没有
-  跨平台的全屏状态信号，`suppressed` 可留给后续接入。
+- NectarLink 原托盘图标继续保留，左键/右键行为不变；轮盘手机面板也
+  仍可从它打开。
+- 另加一个**独立的手机状态托盘图标**（同一 `Nectarlink.TrayWindow`，
+  Windows `Shell_NotifyIcon` 的 UID 2），不是顶层覆盖窗口。
+  `win/tray.rs` 用 RGBA 抗锯齿绘制手机轮廓+电量条：离线灰色、在线绿色、
+  低电量红色、充电蓝色+闪电；tooltip 显示手机名、连接方式、电量、充电
+  状态。`App.qml` 的选机状态变化通过 `AppController.setPhoneTrayStatus`
+  推给托盘线程。左键直接打开手机面板，右键打开同一托盘菜单。
+- 图标尺寸按任务栏所在显示器 DPI 取 `SM_CXSMICON`，主题/高对比度变化
+  通过系统广播重建；Explorer 重启（`TaskbarCreated`）会重新注册两个图标。
+- Windows 11 把每个托盘图标的“是否直接显示在任务栏”保存在
+  `HKCU\Control Panel\NotifyIconSettings\<id>` 的 `IsPromoted` DWORD。
+  首次创建手机图标后，后台线程只对自己的条目（匹配本 exe 路径且
+  `UID=2`，且尚无 `IsPromoted`）写入 `IsPromoted=1`，让手机图标直接出现
+  在任务栏而不是 `^` 溢出面板；用户已有的隐藏选择不会被覆盖。
+- 旧 `qml/wheel/PhoneTaskbarWidget.qml` 顶层固定坐标覆盖层已删除，
+  `App.qml` 不再创建 `phoneTaskbarWidget`；其配置项也随之失效。
 
 ### 3. 集成 QuickWheel
 
@@ -397,3 +404,78 @@ QML 序列；同时页面开关/排序统一走唯一的 `pagesEdited(next)` 全
 时，呼出后不移动光标直接松开就会打开通知；设为“应用”时同样操作会打开
 应用弹窗。它适合把最常用的手机模块变成“呼出→松手”的一步直达项，若想
 每次从通知开始就选“通知”。
+
+## 2026-12-26 用户补充验收（20:43 release）
+
+### 管理员模式开关
+
+“快捷方式和规则”里的轮盘设置现在有“管理员模式”行：显示当前是否以管理员
+身份运行（`AppController.isRunningAsAdmin()` → `win/elevated::is_elevated`），
+未提权时是一个 Toggle；打开后调用 `AppController.restartAsAdmin()` →
+`win/elevated::start`（`runas` UAC），并传入
+`--wait-for-pid <旧PID> --minimized --data-dir <当前数据目录>`。新实例在
+拿单实例锁之前等旧 PID 退出（`win/elevated::process_exists`）；UAC 被取消时
+`restartAsAdmin()` 返回 false、旧实例继续运行并让开关回退；已提权时开关
+显示 On 且禁用。安装后的最终构建中用 UI Automation 确认该复选框存在、
+名称“管理员模式”、状态 Off、可用；**UAC 确认/取消流程需要用户手动点一次
+UAC 验收**（自动测试未点击 UAC）。
+
+### 原生第二托盘图标与 Windows 11 直接显示
+
+`win/tray.rs` 现在注册第二个 `Shell_NotifyIcon`（UID 2）：手机轮廓 + 电量条
+（在线绿、≤20% 红、充电蓝/闪电、离线灰），DPI 取任务栏 `SM_CXSMICON`，
+主题/高对比度、`TaskbarCreated` 自动重建；左键直接 `PhonePanel`，右键同一
+托盘菜单。`App.qml` 在设备状态变化时调用 `setPhoneTrayStatus`。
+
+Windows 11 的显示位置由 `HKCU\Control Panel\NotifyIconSettings` 自己的条目
+（匹配本 exe 的 `ExecutablePath` + `UID=2`，安装版路径是 `{KNOWNFOLDERID}`，
+匹配前用 `expand_known_folder_prefix` 展开）的 `IsPromoted` DWORD 决定。
+程序在后台线程首次发现自己的手机图标条目时写入 `IsPromoted=1` 和私有标记
+`ForkPhonePromoted=1`；之后用户手动隐藏写出的 `IsPromoted=0` 因标记已存在
+而不会被覆盖。最终安装版实测：清空 `IsPromoted`/标记后启动，12 秒内自动
+变成 `IsPromoted=1`、`ForkPhonePromoted=1`；`Shell_NotifyIconGetRect`
+返回 UID2 `(2254,1380)-(2294,1440)`（紧邻 UID1 主图标），任务栏截图可见
+手机轮廓绿色电量图标；向 UID2 发送左键回调实测打开手机面板。
+
+旧 `PhoneTaskbarWidget.qml` 顶层覆盖层已删除并移出 `build.rs`（QML 列表
+177 个）；App.qml 不再创建该覆盖层。
+
+### 任务栏应用图标（AUMID/UWP）
+
+`taskbar_apps_icon.rs` 新增 `icon_data_url_for_aumid`：通过
+`shell:AppsFolder\<AUMID>` → `SHCreateItemFromParsingName` →
+`IShellItemImageFactory::GetImage(SIZE 32×32, SIIGBF_ICONONLY|SIIGBF_RESIZETOFIT)`
+→ `GetDIBits`（32bpp BGRA，straight alpha）→ `image::encode_png` → data URL；
+缓存键 `aumid:<lower>`。`fill_icons` 对 path-style 仍用 GUID/环境变量展开后的
+exe 图标；对 AUMID 优先走 Shell 命名空间（未运行的 UWP/打包应用也能取到），
+失败再回退运行中进程 exe。子代理用本机 PowerShell/C# COM 对 24 个打包 AUMID
+走同一调用链，24/24 得到 32×32 图标；cargo check 与新构建通过。
+**轮盘里的实际渲染效果仍需用户手测确认**（自动化无法在不发送键鼠输入的情况下
+打开选向轮盘）。
+
+### fork 更新方案与旧入口
+
+- `updater.rs` 增加 `FORK_MANUAL_UPDATE=true`：`start`/`check_soon`/`check_now`/
+  `install`/`stage`/`run_service`/`run_elevated` 入口立即返回或报手动更新
+  错误，`can_update()` 恒 false；`settings.rs` 默认 `auto_update=false`、
+  `install_updates=false`（已有用户设置保留）。
+- SettingsPage 的更新区只保留版本行中文说明与“What's new”；不再显示上游
+  检查/通道/自动安装控件。CrashCard 的失效 `Update` 按钮已移除，文字改为
+  手动安装包说明。Android 手机端 APK 下载仍使用上游 release feed，与自动
+  更新无关（如要求彻底断网需另行处理）。
+- `desktop/installer/nectarlink.nsi` 不再注册 `Nectarlink Update` 计划任务，
+  安装时执行 `schtasks /Delete /TN "Nectarlink Update" /F`；实际安装后
+  `Get-ScheduledTask` 确认该任务已不存在。
+- `启动-fork实测版.cmd` 已改为直接启动 `fork-release\Nectarlink\nectarlink-desktop.exe`，
+  不再指向旧 debug 构建。
+- 未签名（没有正式代码签名证书），SHA-256 已记入 RELEASE-NOTES。
+
+### 安装包实机验证
+
+最终安装包已在本机按默认路径静默安装（`/S`，默认 `C:\Program Files\Nectarlink`，
+用户已确认替换旧安装）：安装后 exe 大小 78,564,864 字节、版本 0.1.7、
+`HKLM\Software\Nectarlink InstallDir=C:\Program Files\Nectarlink`，卸载项
+`NectarLink 0.1.7` 正常；开始菜单快捷方式更新时间戳；安装目录 156.6 MB；
+安装后以 `--minimized` 启动成功，手机 2 秒内连接，`qml.log` 无新 [1] 级错误，
+WorkingSet ≈ 33.9 MB / Private ≈ 108.9 MB（trim 后）。便携 release 已同步
+为同一构建（exe 哈希与 Program Files 中一致）。
