@@ -92,3 +92,20 @@ test("withPages accepts panel-style descriptors and enforces the catalogue", () 
     assert.deepEqual(s.pages.map((p) => p.id), ["phone", "shortcuts", "taskbar", "toggles", "actions"]);
     assert.deepEqual(Store.enabledPageIds(s), ["phone", "shortcuts"]);
 });
+
+test("withPages accepts a QML-style array-like list without resetting pages", () => {
+    // QML delivers a JS array as a QVariantList (array-like) across a var
+    // signal; Array.isArray is false for that value.
+    const qmlList = {
+        length: 5,
+        0: { id: "phone", enabled: true, locked: true },
+        1: { id: "taskbar", enabled: true },
+        2: { id: "shortcuts", enabled: false },
+        3: { id: "toggles", enabled: true },
+        4: { id: "actions", enabled: false }
+    };
+    const s = Store.withPages(Store.defaults(), qmlList);
+    assert.deepEqual(s.pages.map((p) => p.id), ["phone", "taskbar", "shortcuts", "toggles", "actions"]);
+    assert.deepEqual(s.pages.map((p) => p.enabled), [true, true, false, true, false]);
+    assert.deepEqual(Store.enabledPageIds(s), ["phone", "taskbar", "toggles"]);
+});

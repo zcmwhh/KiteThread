@@ -92,7 +92,7 @@ use windows::{
             Packaging::Appx::GetApplicationUserModelId,
         },
         System::{
-            Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+            Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree},
             Threading::{
                 OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
                 QueryFullProcessImageNameW,
@@ -100,14 +100,14 @@ use windows::{
         },
         UI::{
             Accessibility::{CUIAutomation, IUIAutomation, TreeScope_Descendants},
-            Shell::ShellExecuteW,
+            Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellExecuteW},
             WindowsAndMessaging::{
                 EnumWindows, FindWindowW, GetClassNameW, GetForegroundWindow, GetWindowTextW,
                 GetWindowThreadProcessId, IsIconic, IsWindowVisible, SW_SHOWNORMAL,
             },
         },
     },
-    core::{BOOL, HSTRING, PCWSTR, PWSTR, w},
+    core::{BOOL, GUID, HSTRING, PCWSTR, PWSTR, w},
 };
 
 #[path = "taskbar_apps_parse.rs"]
@@ -540,7 +540,68 @@ fn paths_equal(left: &Path, right: &Path) -> bool {
 }
 
 fn expand_environment(text: &str) -> String {
-    expand_environment_with(text, |name| std::env::var(name).ok())
+    let expanded = expand_environment_with(text, |name| std::env::var(name).ok());
+    expand_known_folder_prefix(&expanded)
+}
+
+/// Explorer's taskbar Appid for some pinned apps is a KNOWNFOLDERID followed
+/// by a relative path (for example
+/// `{6D809377-6AF0-444B-8957-A3773F02200E}\Tencent\Weixin\Weixin.exe`).
+/// Resolve that folder before tests such as `Path::exists()`, icon lookup and
+/// ShellExecuteW; otherwise pinned apps that are not running can never launch.
+fn expand_known_folder_prefix(text: &str) -> String {
+    let trimmed = text.trim();
+    if let Some(rest) = trimmed.strip_prefix('{') {
+        if let Some(end) = rest.find('}') {
+            let braced = &trimmed[..end + 2];
+            if let Some(folder) = known_folder_path(braced) {
+                let tail = trimmed[end + 2..].trim_start_matches(['\\', '/']);
+                if tail.is_empty() {
+                    return folder;
+                }
+                return Path::new(&folder).join(tail).to_string_lossy().into_owned();
+            }
+        }
+    }
+    trimmed.to_owned()
+}
+
+fn parse_guid(text: &str) -> Option<GUID> {
+    let inner = text.strip_prefix('{')?.strip_suffix('}')?;
+    let mut parts = inner.split('-');
+    let data1 = u32::from_str_radix(parts.next()?, 16).ok()?;
+    let data2 = u16::from_str_radix(parts.next()?, 16).ok()?;
+    let data3 = u16::from_str_radix(parts.next()?, 16).ok()?;
+    let part4 = parts.next()?;
+    let part5 = parts.next()?;
+    if parts.next().is_some() || part4.len() != 4 || part5.len() != 12 {
+        return None;
+    }
+    let data4 = u64::from_str_radix(&format!("{part4}{part5}"), 16).ok()?;
+    let value = ((u128::from(data1)) << 96)
+        | ((u128::from(data2)) << 80)
+        | ((u128::from(data3)) << 64)
+        | u128::from(data4);
+    Some(GUID::from_u128(value))
+}
+
+fn known_folder_path(braced: &str) -> Option<String> {
+    let guid = parse_guid(braced)?;
+    // SAFETY: SHGetKnownFolderPath returns a CoTaskMem-allocated string owned
+    // by this function; it is freed below.
+    unsafe {
+        let path = SHGetKnownFolderPath(&guid, KF_FLAG_DEFAULT, None).ok()?;
+        if path.0.is_null() {
+            return None;
+        }
+        let mut len = 0usize;
+        while len < 32768 && *path.0.add(len) != 0 {
+            len += 1;
+        }
+        let folder = String::from_utf16_lossy(std::slice::from_raw_parts(path.0, len));
+        CoTaskMemFree(Some(path.0 as *const std::ffi::c_void));
+        Some(folder)
+    }
 }
 
 /// QuickWheel's score, now including the metadata terms that were missing:

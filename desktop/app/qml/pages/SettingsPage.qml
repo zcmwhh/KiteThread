@@ -5679,14 +5679,6 @@ Item {
                     onModePicked: (mode) => page.editWheelSettings({ "mode": mode })
                     onDefaultPhoneModulePicked: (id) => page.editWheelSettings({ "defaultPhoneModule": id })
                     onPagesEdited: (pages) => page.applyWheelPages(pages)
-                    onPageToggled: (id, on) => {
-                        page.wheelSettings = WheelSettingsStore.setPageEnabled(page.wheelSettings, id, on)
-                        page.saveWheelSettings()
-                    }
-                    onPageMoved: (id, toIndex) => {
-                        page.wheelSettings = WheelSettingsStore.movePage(page.wheelSettings, id, toIndex)
-                        page.saveWheelSettings()
-                    }
                 }
             }
             }

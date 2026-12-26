@@ -128,7 +128,11 @@ function normalizePhoneModule(value) {
  * Returns fresh descriptors.
  */
 function normalizePages(input) {
-    var saved = Array.isArray(input) ? input : [];
+    // QML converts a JS array crossing a `var` signal boundary into a
+    // QVariantList (an array-like object), for which Array.isArray is false.
+    // Treat both real arrays and QML sequences as lists; falling back to []
+    // would silently reset the pages to defaults and re-enable shortcuts.
+    var saved = input && typeof input === "object" && typeof input.length === "number" ? input : [];
     var result = [cloneCatalogPage("phone")];
     var seen = { phone: true };
     var i, id, desc;

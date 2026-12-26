@@ -325,4 +325,75 @@ node --test desktop/app/tests/wheel-core.test.cjs desktop/app/tests/taskbar-shor
   应用弹窗展示“已固定/最近使用/全部应用”，并在销毁时恢复
   `Mirror.appsDevice`；消息发送中状态使用 Spinner；新增翻译已编译。
   未完成：快捷开关的 capability 门控、应用弹窗内 Pin/Unpin、通知历史
-  设置引导、跨窗口完全隔离。Node 测试 87/87 通过。
+   设置引导、跨窗口完全隔离。Node 测试 88/88 通过。
+
+## 2026-12-26 用户实测反馈修复
+
+### 1. 任务栏轮盘里未运行的应用无法启动
+
+`qml.log` 在 09:36–09:40（UTC）记录了失败原因：
+`启动路径不存在：{6D809377-6AF0-444B-8957-A3773F02200E}\Tencent\Weixin\Weixin.exe`
+以及同前缀的网易云音乐。Explorer 给部分固定应用的 Appid 是
+`{KNOWNFOLDERID}\相对路径`，旧代码只展开 `%VAR%`，所以 `Path::is_file()`
+失败；应用已运行时却可以按进程路径/AUMID 找到窗口并切换，这解释了用户
+观察到的“先手动启动后才好使”。
+
+修复：`desktop/app/src/win/taskbar_apps.rs` 的 `expand_environment()` 现在
+会识别开头的 `{GUID}`，用 `SHGetKnownFolderPath` 解析（ProgramFiles64 等
+任意已知文件夹），再拼接相对路径。启动、图标查找和窗口匹配共用该函数。
+本机已确认展开后的两个 exe 实际存在（`C:\Program Files\Tencent\Weixin\Weixin.exe`、
+`C:\Program Files\NetEase\CloudMusic\cloudmusic.exe`）；需要在更新后的构建里
+由用户实测选择未运行的应用直接启动。
+
+### 2. 任务管理器等窗口在前台时轮盘呼不出
+
+这是 Windows 的 UIPI（用户界面特权隔离）限制：任务管理器等以更高完整性
+级别（High IL）运行，而普通启动的 NectarLink 是 Medium IL；低级别键鼠
+钩子/Raw Input 在 High-IL 窗口拥有前台输入时收不到按键，这不是快捷键
+映射或窗口层级 bug。没有管理员权限就无法绕过这层系统边界（参考：
+<https://github.com/haxllo/nex/issues/10>、
+<https://github.com/0xfullex/selection-hook/issues/15>）。
+
+可执行方案：新增 `启动-fork-release-管理员.cmd`，先向现有实例发送
+`--quit` 等待退出，再用 `Start-Process -Verb RunAs` 以管理员身份启动
+便携 release（最小化到托盘，会弹一次 UAC）。普通启动保持不变；需要
+在任务管理器/管理员程序前使用轮盘时再用管理员启动器。如果以管理员
+运行后仍偶发失败，需要再检查 Task Manager 的“始终置顶”或覆盖层 Z 序。
+
+### 3. 打开“手机快捷开关”时“系统快捷方式”也一起打开
+
+用隔离数据目录 + UI Automation 已复现：把“手机快捷开关”开成 On，
+随后 `wheel-settings.json` 变成 `shortcuts=true, toggles=false`（默认值），
+其他开关也会误改。调试日志进一步显示 `WheelSettingsPanel` 计算出的
+`next` 数组是正确的（`shortcuts:false, toggles:true`），宿主
+`applyWheelPages` 收到的也是正确的 —— 问题出在
+`WheelSettingsStore.normalizePages`：它用 `Array.isArray(input)` 判断页面
+列表，而 QML 跨 `var` 信号传递数组后会变成 QVariantList（array-like 对象，
+`Array.isArray` 返回 false），于是被当成空列表，`withPages` 回落为默认页面
+（默认正好开启 phone/taskbar/shortcuts、关闭 toggles/actions）。旧实现里的
+额外 `pageToggled(id,on)` 处理器再在默认页基础上改回被点的页，因此旧版
+看起来像“两个页一起开”。
+
+修复：`normalizePages` 现在接受真实 JS Array 和带 `length` 的 array-like
+QML 序列；同时页面开关/排序统一走唯一的 `pagesEdited(next)` 全量数组（删除
+重复的 `pageToggled`/`pageMoved` 发射与宿主处理器），避免两次更新。
+新增 Node 回归测试覆盖 QML-style array-like 输入；Node 测试 88/88 通过。
+更新构建（2026-12-26 19:03 编译）后用 UI Automation 在隔离数据目录
+（`QT_SCALE_FACTOR=0.55` 使开关可见）回归：
+`手机快捷开关 ON -> shortcuts=false, toggles=true`；
+`系统快捷方式 ON -> shortcuts=true, toggles=true`；
+`系统快捷方式 OFF -> shortcuts=false, toggles=true`；
+`常用操作 ON -> actions=true, toggles=true`；
+`手机快捷开关 OFF -> toggles=false, actions=true`，已不再联动。
+新构建的便携 release 已于 19:05 替换并后台启动（PID 5452），手机连接正常，
+`qml.log` 无新 [1] 级错误。
+
+### 4. “默认手机模块”选项是做什么的
+
+它只决定轮盘第一次打开（第一页为“手机功能”时）**预先高亮哪一个扇区**：
+通知、消息、通话或应用。`QuickWheelWindow.showWheel()` 用
+`defaultHighlightIndex()` 选中对应 `id`，不会自动弹出任何窗口；用户松开
+触发键时，`WheelSession.release()` 才会激活当前高亮的项。把它设为“通知”
+时，呼出后不移动光标直接松开就会打开通知；设为“应用”时同样操作会打开
+应用弹窗。它适合把最常用的手机模块变成“呼出→松手”的一步直达项，若想
+每次从通知开始就选“通知”。

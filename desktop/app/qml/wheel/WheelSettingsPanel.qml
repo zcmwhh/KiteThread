@@ -29,11 +29,14 @@ import "ShortcutStore.js" as ShortcutStore
  * Signals:
  *   triggerKeyPicked(id)   holdThresholdEdited(ms)   deadZoneEdited(px)
  *   radiusEdited(px)       modePicked(mode)          pagesEdited(newPages)
- *   pageToggled(id, on)    pageMoved(id, toIndex)    defaultPhoneModulePicked(id)
+ *   defaultPhoneModulePicked(id)
  *   settingEdited(name, value)
  *
- * pagesEdited carries a fresh array; assign it back to `pages` so the list
- * updates. Page entries with locked: true cannot be toggled or reordered.
+ * pagesEdited is the single persistence signal for both page switches and
+ * page order: it carries a fresh array; assign it back to `pages` so the list
+ * updates. Note that QML hands the receiving `var` signal handler a
+ * QVariantList (array-like), not a JS Array; WheelSettingsStore.normalizePages
+ * accepts both. Page entries with locked: true cannot be toggled or reordered.
  */
 Column {
     id: panel
@@ -77,8 +80,6 @@ Column {
     signal radiusEdited(real px)
     signal modePicked(string mode)
     signal pagesEdited(var pages)
-    signal pageToggled(string id, bool enabled)
-    signal pageMoved(string id, int toIndex)
     signal defaultPhoneModulePicked(string id)
     signal settingEdited(string name, var value)
 
@@ -277,8 +278,6 @@ Column {
         if (!changed)
             return
         panel.pagesEdited(next)
-        panel.pageToggled(String(id), on)
-        panel.settingEdited("pages", next)
     }
 
     function movePage(index, delta) {
@@ -293,8 +292,6 @@ Column {
         const moved = next.splice(from, 1)[0]
         next.splice(to, 0, moved)
         panel.pagesEdited(next)
-        panel.pageMoved(String(moved.id), to)
-        panel.settingEdited("pages", next)
     }
 
     // ======================================================================
