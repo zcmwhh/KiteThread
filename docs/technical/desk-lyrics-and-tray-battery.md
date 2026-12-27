@@ -81,7 +81,8 @@
     `lyrics-paused-normal-clock.png`）；恢复播放后重新进入歌词模式。
   - 自定义里“Scrolling lyrics”开关：关闭后 `desk.xml` 中 `lyrics=false`，即使
     正在播放也回到普通时钟（截图 `lyrics-disabled-normal-clock.png`）；重新打开
-    `lyrics=true` 并恢复歌词模式（截图 `lyrics-restored.png` 未单列，验证见日志）。
+    `lyrics=true` 并恢复歌词模式（截图
+    `fork-release/android/screenshots/lyrics-restored.png`）。
   - 无歌词回退：在 4GB 模拟器阶段第一次进入歌词模式时，`プロポーズ` 查询失败/
     缓存负结果，界面显示模糊背景 + 标题/歌手 + “No lyrics for this song”
     （截图 `lyrics-no-lyrics-with-blurred-cover.png`）；后来用带
