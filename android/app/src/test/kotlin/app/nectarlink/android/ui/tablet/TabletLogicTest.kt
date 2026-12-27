@@ -113,6 +113,20 @@ class TabletLogicTest {
     }
 
     @Test
+    fun numpadMapsDigitsAndSpecialKeys() {
+        assertEquals(TabletKeyAction.Text("7"), numpadAction("7"))
+        assertEquals(TabletKeyAction.Text("0"), numpadAction("0 / Ins"))
+        assertEquals(TabletKeyAction.Text("+"), numpadAction("+"))
+        assertEquals(TabletKeyAction.Text("."), numpadAction(". / Del"))
+        assertEquals(TabletKeyAction.Key("enter"), numpadAction("Enter"))
+        assertEquals(TabletKeyAction.Key("escape"), numpadAction("Esc"))
+        assertEquals(TabletKeyAction.Key("tab"), numpadAction("Tab"))
+        assertEquals(TabletKeyAction.Key("backspace"), numpadAction("← Back"))
+        // NumLock has no remote key; the caller shows a hint.
+        assertNull(numpadAction("Num"))
+    }
+
+    @Test
     fun timeFormatting() {
         assertEquals("0:00", tabletFormatTime(0L))
         assertEquals("1:05", tabletFormatTime(65_000L))

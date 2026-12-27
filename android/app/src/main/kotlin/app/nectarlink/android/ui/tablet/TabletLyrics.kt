@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,8 +35,27 @@ import app.nectarlink.android.media.lyrics.LyricsRepository
 import app.nectarlink.android.media.lyrics.lyricLineIndex
 
 /**
- * The blurred cover art behind the whole tablet-mode screen, PadTrack's full-screen "模糊封面".
- * [enabled] is the setting; without artwork it draws nothing.
+ * Loads the song's lyric through the shared repository (cached; no network when it already has
+ * it) and reports loading so the UI can stay quiet until the first line is ready. Reuses
+ * `Lyrics.kt` read-only; only the stable API (`lyricLineIndex`, `LyricsDocument.lines`,
+ * `LyricLine.text`, `credits`) is touched.
+ */
+@Composable
+fun rememberTabletLyricsDocument(title: String, artist: String): LyricsDocument? {
+    var document by remember(title, artist) { mutableStateOf<LyricsDocument?>(null) }
+    LaunchedEffect(title, artist) {
+        document = if (title.isBlank()) {
+            null
+        } else {
+            runCatching { LyricsRepository.load(title, artist) }.getOrNull()
+        }
+    }
+    return document
+}
+
+/**
+ * PadTrack's blurred full-screen cover behind everything. [enabled] is the setting; without
+ * artwork it draws nothing.
  */
 @Composable
 fun TabletCoverBackground(artwork: android.graphics.Bitmap?, enabled: Boolean, modifier: Modifier = Modifier) {
@@ -55,9 +73,9 @@ fun TabletCoverBackground(artwork: android.graphics.Bitmap?, enabled: Boolean, m
                 .background(
                     Brush.verticalGradient(
                         listOf(
+                            Color.Black.copy(alpha = 0.3f),
                             Color.Black.copy(alpha = 0.55f),
-                            Color.Black.copy(alpha = 0.72f),
-                            Color.Black.copy(alpha = 0.9f),
+                            Color.Black.copy(alpha = 0.78f),
                         ),
                     ),
                 ),
@@ -65,33 +83,33 @@ fun TabletCoverBackground(artwork: android.graphics.Bitmap?, enabled: Boolean, m
     }
 }
 
+/** The grey "作词：… · 作曲：…" line above the scrolling lyrics; hidden when there is none. */
+@Composable
+fun TabletLyricCredits(credits: List<String>, modifier: Modifier = Modifier) {
+    if (credits.isEmpty()) return
+    Text(
+        text = credits.joinToString("  ·  "),
+        color = Color(0xFF8FA2B4).copy(alpha = 0.78f),
+        fontSize = 12.5.sp,
+        lineHeight = 20.sp,
+        maxLines = 1,
+        textAlign = TextAlign.Center,
+        modifier = modifier,
+    )
+}
+
 /**
- * PadTrack's scrolling lyrics: the current line glows in the middle, the others dim toward the
- * edges, and it slides along with the music. Falls back quietly (draws nothing) while there is no
- * lyric, so a song without words never looks broken. Reuses the shared [LyricsRepository]; not
- * modified here. [offsetSeconds] is the manual sync nudge from settings.
+ * PadTrack's scrolling lyrics list: the active line is bright and slightly larger, the others
+ * blur and fade toward the edges. It fades top/bottom with a mask and slides with the song.
  */
 @Composable
-fun TabletLyrics(
-    title: String,
-    artist: String,
+fun TabletLyricsCanvas(
+    document: LyricsDocument?,
     positionMs: Long,
-    playing: Boolean,
     offsetSeconds: Float,
     centered: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    var document by remember(title, artist) { mutableStateOf<LyricsDocument?>(null) }
-    var loading by remember(title, artist) { mutableStateOf(true) }
-    LaunchedEffect(title, artist) {
-        loading = true
-        document = if (title.isBlank()) {
-            null
-        } else {
-            runCatching { LyricsRepository.load(title, artist) }.getOrNull()
-        }
-        loading = false
-    }
     val lines = document?.lines.orEmpty()
     if (lines.isEmpty()) return
     val effective = positionMs + (offsetSeconds * 1000f).toLong()
@@ -103,36 +121,40 @@ fun TabletLyrics(
             runCatching { listState.animateScrollToItem(target) }
         }
     }
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        val edge = maxHeight * 0.42f
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
+    ) {
+        val edge = maxHeight * 0.4f
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(top = edge, bottom = edge),
             horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
-            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+            modifier = Modifier.fillMaxSize(),
         ) {
             itemsIndexed(lines) { index, line ->
-                val distance = kotlin.math.abs(index - (if (current >= 0) current else 0))
+                val currentIndex = if (current >= 0) current else 0
+                val distance = kotlin.math.abs(index - currentIndex)
                 val isCurrent = index == current
                 Text(
                     text = line.text,
-                    color = Color.White.copy(alpha = when {
-                        isCurrent -> 0.98f
-                        distance == 1 -> 0.45f
-                        distance == 2 -> 0.28f
-                        else -> 0.14f
-                    }),
-                    fontSize = if (isCurrent) 22.sp else 16.sp,
+                    color = Color(0xFFF2F8FF).copy(
+                        alpha = when {
+                            isCurrent -> 1f
+                            distance == 1 -> 0.55f
+                            distance == 2 -> 0.32f
+                            else -> 0.16f
+                        },
+                    ),
+                    fontSize = if (isCurrent) 17.sp else 16.sp,
                     fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                    lineHeight = if (isCurrent) 26.sp else 24.sp,
                     textAlign = if (centered) TextAlign.Center else TextAlign.Start,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = if (isCurrent) 10.dp else 6.dp),
+                        .padding(vertical = if (isCurrent) 4.dp else 2.dp)
+                        .then(if (isCurrent) Modifier else Modifier.blur(1.2.dp)),
                 )
             }
-        }
-        if (loading) {
-            // Nothing yet; the previous song's lyrics are already gone.
         }
     }
 }

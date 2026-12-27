@@ -70,6 +70,7 @@ internal fun LazyListScope.homeCardsList(
     onDeck: (String) -> Unit,
     onDesk: (String) -> Unit,
     onWebcam: (String) -> Unit,
+    onTablet: (String) -> Unit,
     onSendFiles: (String, List<Uri>) -> Unit,
     onSendFolder: (String, Uri) -> Unit,
     onBrowsePcFiles: (String) -> Unit,
@@ -266,6 +267,7 @@ internal fun LazyListScope.homeCardsList(
                     onDeck = onDeck,
                     onDesk = onDesk,
                     onWebcam = onWebcam,
+                    onTablet = onTablet,
                 )
                 HomeCardIds.SEND -> SendCardBody(
                     device = device,

@@ -11,6 +11,11 @@ import app.nectarlink
 //   - a full-size viewer with previous/next (arrow keys) and a Save to PC
 //     button (`saveItems` into the default Downloads\Nectarlink folder);
 //   - a small save-progress card.
+//   - drag a thumbnail out to any app that accepts file drops: a press-drag
+//     past the system start-drag distance calls `Photos.startDrag` (the same
+//     real OLE file drag the main Photos page uses). A plain click still opens
+//     the viewer; the mouse wheel still scrolls the grid. The full-size viewer
+//     can be dragged out too (while it isn't zoomed in).
 //
 // It reuses the global `Photos` singleton exactly like the page. Two things
 // are kept and put back so opening the popup never leaves the main Photos page
@@ -608,6 +613,27 @@ Item {
                 opacity: enabled ? 1 : 0.3
                 onClicked: root.stepViewer(1)
             }
+
+            // Drag the full-size photo out too. Only while it is NOT zoomed:
+            // at zoom > 1 ZoomImage's own DragHandler pans the picture, and a
+            // double click / wheel still zooms it (those are not drags).
+            DragHandler {
+                id: viewerDrag
+                target: null
+                acceptedButtons: Qt.LeftButton
+                enabled: root.showingViewer && root.viewedItem !== null
+                    && !root.viewedItem.isVideo && stageImage.zoom <= 1
+                onActiveChanged: {
+                    if (!active || !root.viewedItem)
+                        return
+                    const id = String(root.viewedItem.id || "")
+                    if (id.length === 0)
+                        return
+                    if (String(root.viewedItem.fullUrl || "").length === 0)
+                        Photos.ensureFull(id)
+                    Qt.callLater(() => Photos.startDrag(id))
+                }
+            }
         }
     }
 
@@ -629,6 +655,7 @@ Item {
         required property string kind
         required property string itemId
         required property string thumb
+        required property string fullUrl
         required property bool isVideo
         required property int duration
 
@@ -704,7 +731,7 @@ Item {
 
             Rectangle {
                 anchors.fill: parent
-                color: hoverHandler.hovered ? Qt.rgba(0, 0, 0, 0.12) : "transparent"
+                color: dragArea.containsMouse ? Qt.rgba(0, 0, 0, 0.12) : "transparent"
             }
 
             Rectangle {
@@ -747,8 +774,48 @@ Item {
             }
         }
 
-        HoverHandler { id: hoverHandler; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: if (cell.isPhoto) root.openViewer(cell.index) }
+        // ---- Click to open, drag out to another app ----
+        // Same real drag-out as the main Photos page: once the pointer moves
+        // past the system's start-drag distance, hand the photo to
+        // `Photos.startDrag` (the Rust OLE file-drag helper) instead of opening
+        // the viewer. A mouse drags the photo out; a finger still scrolls the
+        // grid (same preventStealing rule as PhotosPage's tile, #587/#1143).
+        MouseArea {
+            id: dragArea
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            property point pressPos: Qt.point(0, 0)
+            property bool dragStarted: false
+
+            onPressed: (ev) => {
+                pressPos = Qt.point(ev.x, ev.y)
+                dragStarted = false
+                // A mouse drags; a finger still scrolls the grid.
+                preventStealing = ev.source === Qt.MouseEventNotSynthesized
+                // Get the full file before the nested OLE drag loop asks for it.
+                if (cell.isPhoto && !cell.isVideo && cell.fullUrl.length === 0)
+                    Photos.ensureFull(cell.itemId)
+            }
+            onPositionChanged: (ev) => {
+                if (!pressed || dragStarted || !cell.isPhoto || ev.buttons === 0)
+                    return
+                if (Math.hypot(ev.x - pressPos.x, ev.y - pressPos.y)
+                        > Qt.styleHints.startDragDistance) {
+                    dragStarted = true
+                    const dragId = cell.itemId
+                    // Unwind this MouseArea's event delivery before starting the
+                    // nested OS drag loop so a refresh cannot recycle the tile.
+                    Qt.callLater(() => Photos.startDrag(dragId))
+                }
+            }
+            onClicked: (ev) => {
+                if (dragStarted)
+                    return
+                if (cell.isPhoto)
+                    root.openViewer(cell.index)
+            }
+        }
     }
 
     // mm:ss (or h:mm:ss) for a video's duration in milliseconds.

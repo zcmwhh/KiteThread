@@ -258,7 +258,9 @@ internal fun DeskLyricsOverlay(
             // its own weight(1f) column so long text can never run under the time.
             Row(
                 Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                // The user asked for the clock's top edge to sit flush with
+                // the song title's top edge (not vertically centred).
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Column(

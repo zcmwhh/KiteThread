@@ -404,6 +404,7 @@ internal fun ControlCardBody(
     onDeck: (String) -> Unit,
     onDesk: (String) -> Unit,
     onWebcam: (String) -> Unit,
+    onTablet: (String) -> Unit,
 ) {
     val active = items.ifEmpty {
         HomeLayoutRules.specFor(HomeDeviceKind.PC, HomeCardIds.CONTROL)?.defaultItems.orEmpty()
@@ -449,7 +450,21 @@ internal fun ControlCardBody(
         }
     }
 
-    ActionTilesLayout(tiles = tiles, size = size)
+    // Tablet mode: a clear entry in the Control card, enabled while the PC is reachable.
+    val allTiles = tiles + listOfNotNull(
+        if (device.online) {
+            CardActionTile(
+                id = "tablet",
+                label = "平板模式",
+                icon = NectarIcons.TouchApp,
+                enabled = true,
+                onClick = { onTablet(device.id) },
+            )
+        } else {
+            null
+        },
+    )
+    ActionTilesLayout(tiles = allTiles, size = size)
 }
 
 /**

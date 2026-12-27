@@ -443,12 +443,18 @@ fn watch(
     Ok(())
 }
 
-/// A clock for players that do not report a media timeline at all (NetEase
-/// Cloud Music is the usual one). Their SMTC position/duration stay empty, so
-/// without this the phone would always start the lyrics at 0:00, even when
-/// the song is already halfway through. The clock starts at zero when such a
-/// track is first seen and advances only while the session says it is playing.
-/// A reported or held timeline always wins and resets this clock.
+/// A clock for players that do not report a usable media timeline (NetEase
+/// Cloud Music is the usual one). Some of them leave position/duration empty;
+/// others keep reporting a position that is stuck at 0 while playing. Without
+/// this the phone would start the lyrics at 0:00, even when the song is
+/// already halfway through. The clock starts at zero when such a track is
+/// first seen and advances only while the session says it is playing.
+/// A reported timeline wins and resets this clock only when it is not far
+/// behind the fallback clock. NetEase has been seen reporting a position
+/// that is stuck at 0 (or advancing much more slowly than real playback);
+/// trusting that would keep resetting the phone's anchor to the start of the
+/// song. Reporters that jump forward (a real seek, or a healed timeline) are
+/// trusted immediately.
 #[derive(Default)]
 struct FallbackPositions {
     seen: HashMap<String, FallbackSeen>,
@@ -471,29 +477,31 @@ impl FallbackPositions {
     fn steady(&mut self, players: &mut [MediaPlayer], now: Instant) {
         self.seen.retain(|id, _| players.iter().any(|p| &p.id == id));
         for p in players.iter_mut() {
-            if let Some(position) = p.position {
-                self.seen.insert(
-                    p.id.clone(),
-                    FallbackSeen {
-                        title: p.title.clone(),
-                        artist: p.artist.clone(),
-                        position,
-                        playing: p.playing,
-                        at: now,
-                    },
-                );
-                continue;
-            }
+            let reported = p.position;
             let same_track = self
                 .seen
                 .get(&p.id)
                 .filter(|s| s.title == p.title && s.artist == p.artist);
-            let position = if let Some(s) = same_track {
-                let step = if s.playing { now.saturating_duration_since(s.at).as_millis() as u64 } else { 0 };
+            let mut position = if let Some(s) = same_track {
+                let step = if s.playing {
+                    now.saturating_duration_since(s.at).as_millis() as u64
+                } else {
+                    0
+                };
                 s.position.saturating_add(step.min(Self::MAX_STEP_MS))
             } else {
                 0
             };
+            if let Some(reported) = reported {
+                // Trust the player's value unless it lags the clock we have
+                // measured from real elapsed playback. A backwards seek
+                // inside such a player cannot be distinguished from a stale
+                // report and is left on the clock; forward seeks are trusted.
+                let behind = same_track.is_some() && reported.saturating_add(1500) < position;
+                if !behind {
+                    position = reported;
+                }
+            }
             p.position = Some(position);
             self.seen.insert(
                 p.id.clone(),
@@ -1688,5 +1696,64 @@ mod tests {
         let mut later = [playing("Clip", None, false)];
         fallback.steady(&mut later, start + Duration::from_secs(300));
         assert_eq!(later[0].position, Some(FallbackPositions::MAX_STEP_MS));
+    }
+
+    #[test]
+    fn fallback_position_ignores_a_stuck_reported_position_until_it_moves_again() {
+        let mut fallback = FallbackPositions::default();
+        let start = Instant::now();
+        // NetEase-style SMTC: a duration/position pair is present but the
+        // position stays at 0 while the song actually plays.
+        let mut first = [playing("NetEase", Some((0, 0)), false)];
+        fallback.steady(&mut first, start);
+        assert_eq!(first[0].position, Some(0));
+
+        let mut t4 = [playing("NetEase", Some((0, 0)), false)];
+        fallback.steady(&mut t4, start + Duration::from_secs(4));
+        assert_eq!(t4[0].position, Some(4_000));
+        let mut t8 = [playing("NetEase", Some((0, 0)), false)];
+        fallback.steady(&mut t8, start + Duration::from_secs(8));
+        assert_eq!(t8[0].position, Some(8_000));
+
+        // Pausing freezes the fallback clock instead of snapping back to 0.
+        let mut paused = [playing("NetEase", Some((0, 0)), false)];
+        paused[0].playing = false;
+        fallback.steady(&mut paused, start + Duration::from_secs(10));
+        assert_eq!(paused[0].position, Some(10_000));
+        let mut resumed = [playing("NetEase", Some((0, 0)), false)];
+        fallback.steady(&mut resumed, start + Duration::from_secs(12));
+        assert_eq!(resumed[0].position, Some(10_000));
+        let mut t16 = [playing("NetEase", Some((0, 0)), false)];
+        fallback.steady(&mut t16, start + Duration::from_secs(16));
+        assert_eq!(t16[0].position, Some(14_000));
+
+        // A real seek (position actually moves) is trusted again.
+        let mut seek = [playing("NetEase", Some((180_000, 120_000)), true)];
+        fallback.steady(&mut seek, start + Duration::from_secs(17));
+        assert_eq!(seek[0].position, Some(120_000));
+        let mut moving = [playing("NetEase", Some((180_000, 124_000)), true)];
+        fallback.steady(&mut moving, start + Duration::from_secs(21));
+        assert_eq!(moving[0].position, Some(124_000));
+    }
+
+    #[test]
+    fn fallback_position_ignores_a_reported_position_that_lags_real_playback() {
+        let mut fallback = FallbackPositions::default();
+        let start = Instant::now();
+        let mut first = [playing("NetEase", Some((180_000, 0)), true)];
+        fallback.steady(&mut first, start);
+        assert_eq!(first[0].position, Some(0));
+
+        // It moves, but only 1s per 4s of playback. Our clock has 4s, so the
+        // reported value is more than 1.5s behind and must not rewind us.
+        let mut t4 = [playing("NetEase", Some((180_000, 1_000)), true)];
+        fallback.steady(&mut t4, start + Duration::from_secs(4));
+        assert_eq!(t4[0].position, Some(4_000));
+        let mut t8 = [playing("NetEase", Some((180_000, 2_000)), true)];
+        fallback.steady(&mut t8, start + Duration::from_secs(8));
+        assert_eq!(t8[0].position, Some(8_000));
+        let mut t12 = [playing("NetEase", Some((180_000, 3_000)), true)];
+        fallback.steady(&mut t12, start + Duration::from_secs(12));
+        assert_eq!(t12[0].position, Some(12_000));
     }
 }

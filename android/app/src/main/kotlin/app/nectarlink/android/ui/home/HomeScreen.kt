@@ -561,19 +561,6 @@ fun HomeScreen(
                 }
             }
 
-            // Clear entry to the full-screen Tablet mode for any paired PC.
-            if (!editState.editing) {
-                val tabletEntryPcId = state.devices.firstOrNull { !it.isAndroid && it.online }?.id
-                    ?: state.devices.firstOrNull { !it.isAndroid }?.id
-                if (tabletEntryPcId != null) {
-                    item(key = "home_tablet_entry", contentType = "tablet_entry") {
-                        app.nectarlink.android.ui.tablet.TabletModeEntryCard(
-                            onClick = { onTablet(tabletEntryPcId) },
-                        )
-                    }
-                }
-            }
-
             if (!editState.editing) {
                 homeStatusStack(
                     state = state,
@@ -712,6 +699,7 @@ fun HomeScreen(
                     onDeck = onDeck,
                     onDesk = onDesk,
                     onWebcam = onWebcam,
+                    onTablet = onTablet,
                     onSendFiles = onSendFiles,
                     onSendFolder = onSendFolder,
                     onBrowsePcFiles = { browseFilesPcId = it },

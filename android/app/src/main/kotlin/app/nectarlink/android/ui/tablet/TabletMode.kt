@@ -124,6 +124,23 @@ private fun sendPrintable(glyph: String, mods: List<String>, others: List<String
     return TabletKeyAction.Text(glyph)
 }
 
+/**
+ * What a numeric-keypad key sends. Digits and the / * - + . symbols go out as text through
+ * `remoteText` (so a PC's own number/IME handling still applies), Enter/Esc/Tab/Backspace go out
+ * by name; "Num" (NumLock) has no `remote_keys` equivalent so it is a local no-op the caller hints.
+ */
+fun numpadAction(label: String): TabletKeyAction? = when (label) {
+    "Esc" -> TabletKeyAction.Key("escape")
+    "Tab" -> TabletKeyAction.Key("tab")
+    "← Back" -> TabletKeyAction.Key("backspace")
+    "Enter" -> TabletKeyAction.Key("enter")
+    "Num" -> null
+    "0 / Ins" -> TabletKeyAction.Text("0")
+    ". / Del" -> TabletKeyAction.Text(".")
+    "/", "*", "-", "+", "." -> TabletKeyAction.Text(label)
+    else -> label.singleOrNull()?.takeIf { it.isDigit() }?.let { TabletKeyAction.Text(it.toString()) }
+}
+
 private fun letter(ch: Char): TabletKey =
     TabletKey(
         label = ch.uppercaseChar().toString(),
