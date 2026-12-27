@@ -157,6 +157,12 @@ const TIMER_MIDDLE_LOOK: usize = 3;
 /// How often the middle button is looked at while a middle-click waits: the
 /// shortest timer Windows runs.
 const MIDDLE_LOOK_MS: u32 = 10;
+/// Redraws the phone icon while its charge bar animates to a new level.
+const TIMER_PHONE_ANIM: usize = 4;
+/// About 60 frames a second while the bar eases out.
+const PHONE_ANIM_MS: u32 = 16;
+/// How long the bar takes to ease into a new level.
+const PHONE_ANIM_DURATION_MS: f32 = 300.0;
 const HOTKEY_PHOTO_ID: i32 = 101;
 const HOTKEY_SCAN_ID: i32 = 102;
 const HOTKEY_PALETTE_ID: i32 = 103;
@@ -242,6 +248,11 @@ thread_local! {
     static CLICKS: RefCell<tray_clicks::Dispatcher> = RefCell::new(tray_clicks::Dispatcher::default());
     /// The look for a middle double-click's second press, while a middle-click waits.
     static MIDDLE_LOOK: Cell<Option<tray_clicks::SecondPress>> = const { Cell::new(None) };
+    /// The charge level the phone icon currently draws (0–100), so a new level
+    /// can animate from the one on screen.
+    static PHONE_FILL: Cell<f32> = const { Cell::new(0.0) };
+    /// The phone icon's charge-bar animation in progress, if any.
+    static PHONE_ANIM: Cell<Option<PhoneAnim>> = const { Cell::new(None) };
 }
 
 /// Whether Windows tells the tray's window when the session is locked or
@@ -958,6 +969,8 @@ impl Drop for Tray {
         tray_hook::stop();
         CLICKS.with(|c| *c.borrow_mut() = tray_clicks::Dispatcher::default());
         MIDDLE_LOOK.with(|l| l.set(None));
+        PHONE_ANIM.with(|a| a.set(None));
+        PHONE_FILL.with(|f| f.set(0.0));
         let data = icon_data(self.hwnd);
         let phone_data = phone_icon_data(self.hwnd);
         // SAFETY: removing our own icon, hotkeys, event hook, timer, and destroying our own window/icon.
@@ -967,6 +980,7 @@ impl Drop for Tray {
             }
             let _ = KillTimer(Some(self.hwnd), TIMER_CLICK);
             let _ = KillTimer(Some(self.hwnd), TIMER_MIDDLE_LOOK);
+            let _ = KillTimer(Some(self.hwnd), TIMER_PHONE_ANIM);
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_PHOTO_ID);
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_SCAN_ID);
             let _ = UnregisterHotKey(Some(self.hwnd), HOTKEY_PALETTE_ID);
@@ -1186,10 +1200,33 @@ struct PhoneIconLook {
     charging: bool,
 }
 
+/// A charge-bar animation in progress: the drawn level eases from `from` to
+/// `to` over [`PHONE_ANIM_DURATION_MS`].
+#[derive(Debug, Clone, Copy)]
+struct PhoneAnim {
+    from: f32,
+    to: f32,
+    start: Instant,
+}
+
 fn phone_icon_look() -> PhoneIconLook {
     let high_contrast = super::high_contrast_ink();
     let status = phone_status().lock().map(|s| s.clone()).unwrap_or_default();
-    let battery = if status.battery < 0 { -1 } else { status.battery.clamp(0, 100) };
+    let actual = if status.battery < 0 { -1 } else { status.battery.clamp(0, 100) };
+    let animating = PHONE_ANIM.with(Cell::get).is_some();
+    let battery = if status.online {
+        if animating {
+            // Draw the eased level while the bar animates; the tooltip still
+            // reads the real charge from `phone_status`.
+            PHONE_FILL.with(Cell::get).round() as i32
+        } else {
+            PHONE_FILL.with(|f| f.set(actual.max(0) as f32));
+            actual
+        }
+    } else {
+        PHONE_FILL.with(|f| f.set(0.0));
+        actual
+    };
     PhoneIconLook {
         size: tray_icon_size(),
         ink: high_contrast.unwrap_or_else(taskbar_ink),
@@ -1226,6 +1263,22 @@ fn inside_polygon(x: f32, y: f32, points: &[(f32, f32)]) -> bool {
     inside
 }
 
+/// The phone screen's charge gauge: 0–100% maps linearly onto the visible
+/// screen, from [`PHONE_SCREEN_BOTTOM`] up to [`PHONE_SCREEN_TOP`] (between
+/// the earpiece slit and the home bar).
+const PHONE_SCREEN_TOP: f32 = 0.20;
+const PHONE_SCREEN_BOTTOM: f32 = 0.82;
+
+/// The `[top, bottom]` the charge fill reaches, in icon coordinates. 0% is
+/// empty (`top == bottom`), 100% fills the whole visible screen; unknown or
+/// offline charge is treated as 0.
+fn charge_fill_bounds(battery: i32, online: bool) -> (f32, f32) {
+    let span = PHONE_SCREEN_BOTTOM - PHONE_SCREEN_TOP;
+    let fraction =
+        if online && battery > 0 { (battery.clamp(0, 100) as f32) / 100.0 } else { 0.0 };
+    (PHONE_SCREEN_BOTTOM - span * fraction, PHONE_SCREEN_BOTTOM)
+}
+
 fn render_phone_icon(look: &PhoneIconLook, size: usize) -> Vec<u8> {
     let mut out = vec![0u8; size * size * 4];
     if size == 0 {
@@ -1245,9 +1298,9 @@ fn render_phone_icon(look: &PhoneIconLook, size: usize) -> Vec<u8> {
         [0x42, 0xd1, 0x66]
     };
     let bolt = [(0.50, 0.30), (0.39, 0.50), (0.445, 0.50), (0.42, 0.69), (0.535, 0.455), (0.475, 0.455)];
-    let fraction = if look.online && look.battery > 0 { look.battery as f32 / 100.0 } else { 0.0 };
-    let bottom = 0.80f32;
-    let top = bottom - 0.50 * fraction;
+    // The gauge maps the charge linearly onto the whole visible screen, so
+    // 100% reads as full rather than a partly-filled slot.
+    let (top, bottom) = charge_fill_bounds(look.battery, look.online);
     let stroke = 0.052f32;
     for py in 0..size {
         for px in 0..size {
@@ -1263,7 +1316,7 @@ fn render_phone_icon(look: &PhoneIconLook, size: usize) -> Vec<u8> {
                         let hy = ((bottom - top) / 2.0).max(0.005);
                         // The battery gauge fills the phone screen (proportional
                         // to charge) rather than a narrow battery-shaped slot.
-                        if phone_sdf(x, y, 0.45, cy, 0.16, hy, 0.03) <= 0.0 {
+                        if phone_sdf(x, y, 0.45, cy, 0.16, hy, hy.min(0.03)) <= 0.0 {
                             rgb = [fill[0] as f32, fill[1] as f32, fill[2] as f32];
                             alpha = 1.0;
                         }
@@ -1378,6 +1431,54 @@ fn refresh_phone_icon(hwnd: HWND, add_if_missing: bool) {
             let _ = Shell_NotifyIconW(NIM_SETVERSION, &data);
         }
     }
+}
+
+/// Starts (or snaps) the charge-bar animation toward the current status.
+/// Offline and unknown charge snap straight to empty; a change too small to
+/// see skips the animation too. The icon is repainted by the caller.
+fn start_phone_anim(hwnd: HWND) {
+    let status = phone_status().lock().map(|s| s.clone()).unwrap_or_default();
+    let animatable = status.online && status.battery >= 0;
+    let target = if animatable { status.battery.clamp(0, 100) as f32 } else { 0.0 };
+    let from = PHONE_FILL.with(Cell::get);
+    let animate = animatable && (from - target).abs() >= 0.5;
+    if animate {
+        PHONE_ANIM.with(|a| a.set(Some(PhoneAnim { from, to: target, start: Instant::now() })));
+    } else {
+        PHONE_FILL.with(|f| f.set(target));
+        PHONE_ANIM.with(|a| a.set(None));
+    }
+    // SAFETY: `hwnd` is our tray window on this thread.
+    unsafe {
+        if animate {
+            let _ = SetTimer(Some(hwnd), TIMER_PHONE_ANIM, PHONE_ANIM_MS, None);
+        } else {
+            let _ = KillTimer(Some(hwnd), TIMER_PHONE_ANIM);
+        }
+    }
+}
+
+/// One frame of the charge-bar animation: eases the drawn level toward the
+/// target and repaints the icon, ending the timer once it arrives.
+fn phone_anim_tick(hwnd: HWND) {
+    let Some(anim) = PHONE_ANIM.with(Cell::get) else {
+        // SAFETY: our tray window's timer.
+        let _ = unsafe { KillTimer(Some(hwnd), TIMER_PHONE_ANIM) };
+        return;
+    };
+    let elapsed = anim.start.elapsed().as_secs_f32() * 1000.0;
+    let t = (elapsed / PHONE_ANIM_DURATION_MS).clamp(0.0, 1.0);
+    // Cubic ease-out: most of the change happens early, then settles.
+    let eased = 1.0 - (1.0 - t).powi(3);
+    let shown = anim.from + (anim.to - anim.from) * eased;
+    PHONE_FILL.with(|f| f.set(shown));
+    if t >= 1.0 {
+        PHONE_FILL.with(|f| f.set(anim.to));
+        PHONE_ANIM.with(|a| a.set(None));
+        // SAFETY: our tray window's timer.
+        let _ = unsafe { KillTimer(Some(hwnd), TIMER_PHONE_ANIM) };
+    }
+    refresh_phone_icon(hwnd, false);
 }
 
 pub fn set_phone_status(name: &str, online: bool, battery: i32, charging: bool, path: &str) {
@@ -2025,6 +2126,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                     maybe_unhook_mouse(hwnd);
                 }
             }
+            if wparam.0 == TIMER_PHONE_ANIM {
+                phone_anim_tick(hwnd);
+            }
             LRESULT(0)
         }
         WM_UPDATE_HOTKEYS => {
@@ -2038,6 +2142,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             LRESULT(0)
         }
         WM_UPDATE_PHONE => {
+            start_phone_anim(hwnd);
             refresh_phone_icon(hwnd, true);
             LRESULT(0)
         }
@@ -2202,5 +2307,89 @@ mod tests {
         assert_eq!(vk_from_scan(0xC0, -1), 0xC0);
         assert_eq!(vk_from_scan(0xBF, 0x0137), 0xBF, "Shift+7 types / on a German keyboard");
         assert_eq!(vk_from_scan(0xDB, 0x0638), 0xDB, "AltGr+8");
+    }
+
+    #[test]
+    fn charge_fill_maps_linearly_to_the_screen() {
+        // 0%: empty — the top meets the bottom of the screen.
+        let (top, bottom) = charge_fill_bounds(0, true);
+        assert!((top - PHONE_SCREEN_BOTTOM).abs() < 1e-6);
+        assert!((bottom - PHONE_SCREEN_BOTTOM).abs() < 1e-6);
+
+        // 50%: halfway up the visible screen.
+        let (top, bottom) = charge_fill_bounds(50, true);
+        let mid = (PHONE_SCREEN_TOP + PHONE_SCREEN_BOTTOM) / 2.0;
+        assert!((top - mid).abs() < 1e-6);
+        assert!((bottom - PHONE_SCREEN_BOTTOM).abs() < 1e-6);
+
+        // 100%: fills the whole visible screen, earpiece to home bar.
+        let (top, bottom) = charge_fill_bounds(100, true);
+        assert!((top - PHONE_SCREEN_TOP).abs() < 1e-6);
+        assert!((bottom - PHONE_SCREEN_BOTTOM).abs() < 1e-6);
+    }
+
+    #[test]
+    fn charge_fill_clamps_and_snaps_offline_to_empty() {
+        // Out of range clamps to 0 / 100.
+        assert_eq!(charge_fill_bounds(150, true), charge_fill_bounds(100, true));
+        assert_eq!(charge_fill_bounds(-5, true), charge_fill_bounds(0, true));
+        // Offline always draws empty, whatever the last known charge.
+        let (top, bottom) = charge_fill_bounds(80, false);
+        assert!((top - PHONE_SCREEN_BOTTOM).abs() < 1e-6);
+        assert!((bottom - PHONE_SCREEN_BOTTOM).abs() < 1e-6);
+        // The fill only grows as the charge grows.
+        let mut previous = PHONE_SCREEN_BOTTOM + 1.0;
+        for pct in 0..=100 {
+            let (top, _) = charge_fill_bounds(pct, true);
+            assert!(top <= previous, "fill shrank going up to {pct}%");
+            previous = top;
+        }
+    }
+
+    /// Counts the exact green fill pixels in a rendered icon, plus their
+    /// vertical span, to check how far the charge bar reaches.
+    fn green_fill_pixels(size: usize, battery: i32) -> (usize, f32, f32) {
+        let look = PhoneIconLook {
+            size,
+            ink: [0, 0, 0],
+            high_contrast: false,
+            online: true,
+            battery,
+            charging: false,
+        };
+        let rgba = render_phone_icon(&look, size);
+        let green = [0x42u8, 0xd1, 0x66];
+        let mut count = 0;
+        let (mut min_y, mut max_y) = (size as f32, -1.0f32);
+        for py in 0..size {
+            for px in 0..size {
+                let i = (py * size + px) * 4;
+                if rgba[i] == green[0] && rgba[i + 1] == green[1] && rgba[i + 2] == green[2] {
+                    count += 1;
+                    let y = (py as f32 + 0.5) / size as f32;
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        (count, min_y, max_y)
+    }
+
+    #[test]
+    fn full_charge_fills_the_whole_visible_screen() {
+        // 0% draws no fill at all.
+        let (empty, _, _) = green_fill_pixels(48, 0);
+        assert_eq!(empty, 0, "an empty battery has no fill");
+
+        // 100% fills from the top of the screen down to the bottom.
+        let (full, min_y, max_y) = green_fill_pixels(48, 100);
+        assert!(full > 0, "a full battery has fill");
+        let edge = 2.0 / 48.0;
+        assert!(min_y <= PHONE_SCREEN_TOP + edge, "fill reaches the screen top: {min_y}");
+        assert!(max_y >= PHONE_SCREEN_BOTTOM - edge, "fill reaches the screen bottom: {max_y}");
+
+        // Half charge covers noticeably less than a full screen, but more than none.
+        let (half, _, _) = green_fill_pixels(48, 50);
+        assert!(half > 0 && half < full, "50% sits between empty and full: {half} vs {full}");
     }
 }

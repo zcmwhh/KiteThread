@@ -1483,6 +1483,9 @@
     <string name="desk_show_seconds">Секунды</string>
     <string name="desk_show_date">Дату</string>
     <string name="desk_show_media">Медиа и громкость ПК</string>
+    <string name="desk_show_lyrics">Scrolling lyrics</string>
+    <string name="desk_lyrics_loading">Loading lyrics…</string>
+    <string name="desk_lyrics_empty">No lyrics for this song</string>
     <string name="desk_show_battery">Заряд</string>
     <string name="desk_leave">Выйти</string>
     <string name="desk_remote">Управление</string>

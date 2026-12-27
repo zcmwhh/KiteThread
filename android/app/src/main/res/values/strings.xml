@@ -1629,6 +1629,9 @@
     <string name="desk_show_seconds">Seconds</string>
     <string name="desk_show_date">Date</string>
     <string name="desk_show_media">PC media and volume</string>
+    <string name="desk_show_lyrics">Scrolling lyrics</string>
+    <string name="desk_lyrics_loading">Loading lyrics…</string>
+    <string name="desk_lyrics_empty">No lyrics for this song</string>
     <string name="desk_show_battery">Battery</string>
     <string name="desk_leave">Exit</string>
     <string name="desk_remote">Remote</string>

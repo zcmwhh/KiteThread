@@ -1603,6 +1603,9 @@
     <string name="desk_show_seconds">초</string>
     <string name="desk_show_date">날짜</string>
     <string name="desk_show_media">PC 미디어 및 볼륨</string>
+    <string name="desk_show_lyrics">Scrolling lyrics</string>
+    <string name="desk_lyrics_loading">Loading lyrics…</string>
+    <string name="desk_lyrics_empty">No lyrics for this song</string>
     <string name="desk_show_battery">배터리</string>
     <string name="desk_leave">나가기</string>
     <string name="desk_remote">원격</string>

@@ -1607,6 +1607,9 @@
     <string name="desk_show_seconds">Sekunden</string>
     <string name="desk_show_date">Datum</string>
     <string name="desk_show_media">PC-Medien und Lautstärke</string>
+    <string name="desk_show_lyrics">Scrolling lyrics</string>
+    <string name="desk_lyrics_loading">Loading lyrics…</string>
+    <string name="desk_lyrics_empty">No lyrics for this song</string>
     <string name="desk_show_battery">Akku</string>
     <string name="desk_leave">Beenden</string>
     <string name="desk_remote">Fernsteuerung</string>

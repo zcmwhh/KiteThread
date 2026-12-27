@@ -512,6 +512,16 @@ private fun DeskContent(
     // What the PC plays.
     val summaries by core.pcMedia.summaries.collectAsStateWithLifecycle()
     val summary = summaries[device.id]?.takeIf { device.online && style.media }
+    val pcPlayers by core.pcMedia.all.collectAsStateWithLifecycle()
+    val activePlayer = pcPlayers.firstOrNull {
+        it.pc == device.id && it.player.playing && !it.player.title.isNullOrBlank()
+    }
+    // Only the resting Desk clock enters lyric mode. Raising the tray or
+    // opening Customize first returns the normal clock, so existing controls
+    // and pager gestures keep working exactly as before.
+    val lyricMode = style.lyrics && style.media && device.online && activePlayer != null &&
+        !awake && !customizing && currentPage == DeskPage.Clock && settledPage == DeskPage.Clock &&
+        !pagerState.isScrollInProgress
     val deckState = device.deckState?.takeIf { device.online && style.media }
     val hasMedia = summary != null && summary.title.isNotBlank()
     val lockAction = DeskLock.action(device)
@@ -614,11 +624,42 @@ private fun DeskContent(
                         }
                     }
                     val fitSpec = if (reduced) tween<Float>(120) else spring(dampingRatio = 0.77f, stiffness = 380f)
-                    val scale by animateFloatAsState(fitScale, fitSpec, label = "faceScale")
+                    val compactScale = if (landscape) 0.44f else 0.40f
+                    val compactSpec = tween<Float>(
+                        durationMillis = if (reduced) 120 else 480,
+                        easing = FastOutSlowInEasing,
+                    )
+                    val targetScale = if (lyricMode) compactScale else fitScale
+                    val scale by animateFloatAsState(
+                        targetScale,
+                        if (lyricMode) compactSpec else fitSpec,
+                        label = "faceScale",
+                    )
                     val lift by animateFloatAsState(fitLift, fitSpec, label = "faceLift")
+                    val lyricShiftX by animateFloatAsState(
+                        targetValue = if (lyricMode) {
+                            with(density) {
+                                (maxWidth - insets.left - insets.right).toPx() * (1f - compactScale) / 2f -
+                                    14.dp.toPx()
+                            }
+                        } else {
+                            0f
+                        },
+                        animationSpec = compactSpec,
+                        label = "lyricClockShiftX",
+                    )
+                    val lyricShiftY by animateFloatAsState(
+                        targetValue = if (lyricMode) {
+                            with(density) { (insets.top + 12.dp).toPx() - topY }
+                        } else {
+                            0f
+                        },
+                        animationSpec = compactSpec,
+                        label = "lyricClockShiftY",
+                    )
                     // In landscape, the time has the left 58% beside the song; with the tray up it centers.
                     val topFraction by animateFloatAsState(
-                        if (landscape && hasMedia && !awake) 0.58f else 1f,
+                        if (landscape && hasMedia && !awake && !lyricMode) 0.58f else 1f,
                         if (reduced) tween(120) else spring(dampingRatio = 0.77f, stiffness = 380f),
                         label = "topFraction",
                     )
@@ -638,6 +679,24 @@ private fun DeskContent(
                         small -> maxWidth * 0.12f
                         else -> maxWidth * 0.15f
                     }
+
+                    // The blurred cover sits behind everything; the lyric layer
+                    // above it is pure text (no touch handling) and the clock
+                    // stage is drawn last so the compact clock is never covered.
+                    DeskLyricBackdrop(
+                        visible = lyricMode,
+                        artwork = activePlayer?.artwork,
+                        primary = MaterialTheme.colorScheme.primary,
+                    )
+                    DeskLyricsOverlay(
+                        visible = lyricMode,
+                        player = activePlayer,
+                        subtitle = summary?.subtitle,
+                        reduced = reduced,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .absolutePadding(insets.left, insets.top, insets.right, insets.bottom),
+                    )
 
                     // The stage: everything lit at rest, drifting together.
                     Box(
@@ -660,7 +719,8 @@ private fun DeskContent(
                                         transformOrigin = TransformOrigin(0.5f, 0f)
                                         scaleX = scale
                                         scaleY = scale
-                                        translationY = lift
+                                        translationX = lyricShiftX
+                                        translationY = lift + lyricShiftY
                                     },
                             ) {
                                 DeskTime(
@@ -696,7 +756,7 @@ private fun DeskContent(
                         if (landscape) {
                             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                                 top(Modifier.fillMaxWidth(topFraction))
-                                if (hasMedia && summary != null) {
+                                if (!lyricMode && hasMedia && summary != null) {
                                     NowPlayingStrip(
                                         title = summary.title,
                                         subtitle = summary.subtitle,
@@ -718,7 +778,7 @@ private fun DeskContent(
                             }
                         } else {
                             top(Modifier.fillMaxWidth().padding(top = topGap))
-                            if (hasMedia && summary != null) {
+                            if (!lyricMode && hasMedia && summary != null) {
                                 NowPlayingStrip(
                                     title = summary.title,
                                     subtitle = summary.subtitle,

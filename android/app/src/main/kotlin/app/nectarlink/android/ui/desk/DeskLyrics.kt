@@ -1,0 +1,452 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.nectarlink.android.ui.desk
+
+import android.graphics.Bitmap
+import android.os.SystemClock
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.nectarlink.android.R
+import app.nectarlink.android.media.PcMedia
+import app.nectarlink.android.media.lyrics.LyricLine
+import app.nectarlink.android.media.lyrics.LyricsDocument
+import app.nectarlink.android.media.lyrics.LyricsRepository
+import app.nectarlink.android.media.lyrics.lyricLineIndex
+import app.nectarlink.android.media.lyrics.lyricPositionMs
+import kotlin.math.abs
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+
+/**
+ * The full-screen, blurred current-song cover behind the Desk clock's lyric
+ * mode. PadTrack's cover scrim is mirrored here: the cover is saturated and
+ * heavily blurred, then darkened so the lyrics stay readable.
+ */
+@Composable
+internal fun DeskLyricBackdrop(
+    visible: Boolean,
+    artwork: Bitmap?,
+    primary: Color,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(700)),
+        exit = fadeOut(tween(450)),
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Crossfade(targetState = artwork, animationSpec = tween(900), label = "deskLyricCover") { cover ->
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                primary.copy(alpha = 0.20f).compositeOver(Color(0xFF111823)),
+                                Color(0xFF05070A),
+                            ),
+                        ),
+                    ),
+            ) {
+                if (cover != null) {
+                    val matrix = remember { ColorMatrix().apply { setToSaturation(1.5f) } }
+                    Image(
+                        bitmap = cover.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        colorFilter = ColorFilter.colorMatrix(matrix),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = 1.18f
+                                scaleY = 1.18f
+                            }
+                            .blur(64.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded),
+                    )
+                }
+                // The reference scrim: a soft top light and a dark bottom, enough
+                // contrast for white lyrics without losing the cover's colour.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color(0x7A0A0E16),
+                                0.45f to Color(0xB80A0E16),
+                                1f to Color(0xF0080B10),
+                            ),
+                        ),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The lyric layer above the backdrop. It never consumes touches: the Desk
+ * clock's page click still raises the tray and a horizontal swipe still turns
+ * the pager.
+ *
+ * [visible] is set only while a PC is playing, the user's toggle is on, and
+ * the clock is at rest. While hidden the text is absent; fetching is paused
+ * and an in-flight result is kept by [LyricsRepository].
+ */
+@Composable
+internal fun DeskLyricsOverlay(
+    visible: Boolean,
+    player: PcMedia.Player?,
+    subtitle: String?,
+    reduced: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val look = LocalDeskLook.current
+    val title = player?.player?.title?.trim().orEmpty()
+    val artist = player?.player?.artist?.trim().orEmpty()
+    val fallbackInfo = subtitle?.trim().orEmpty()
+    val info = artist.ifBlank { fallbackInfo }
+
+    var document by remember { mutableStateOf<LyricsDocument?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    LaunchedEffect(visible, title, artist) {
+        if (!visible || title.isBlank()) {
+            loading = false
+            return@LaunchedEffect
+        }
+        document = null
+        loading = true
+        while (isActive) {
+            val loaded = LyricsRepository.load(title, artist)
+            if (loaded != null) {
+                document = loaded
+                loading = false
+                break
+            }
+            loading = false
+            // The cache keeps this negative for two minutes; a silent retry
+            // after it makes a temporary network failure heal by itself.
+            delay(120_000L)
+        }
+    }
+
+    val trackKey = listOf(player?.pc.orEmpty(), player?.player?.id.orEmpty(), title, artist).joinToString("|")
+    val positionMs = remember(trackKey) { mutableLongStateOf(0L) }
+    val latestPlayer by rememberUpdatedState(player)
+    LaunchedEffect(trackKey, visible) {
+        if (!visible) return@LaunchedEffect
+        while (isActive) {
+            val current = latestPlayer ?: break
+            positionMs.longValue = lyricPositionMs(
+                basePositionMs = (current.player.position ?: 0UL).toLong(),
+                durationMs = current.player.duration?.toLong(),
+                playing = current.player.playing,
+                atElapsedMs = current.atElapsedMs,
+                nowElapsedMs = SystemClock.elapsedRealtime(),
+            )
+            delay(80L)
+        }
+    }
+    val activeIndex by remember(document, positionMs) {
+        derivedStateOf { document?.let { lyricLineIndex(it.lines, positionMs.longValue) } ?: -1 }
+    }
+
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(visible, reduced) {
+        if (!visible) {
+            revealed = false
+            return@LaunchedEffect
+        }
+        if (reduced) {
+            revealed = true
+        } else {
+            // The clock shrinks first; the lyrics then rise in over it.
+            delay(180L)
+            revealed = true
+        }
+    }
+
+    AnimatedVisibility(
+        visible = visible && revealed,
+        enter = if (reduced) {
+            fadeIn(tween(120))
+        } else {
+            fadeIn(tween(650)) +
+                slideInVertically(tween(700, easing = FastOutSlowInEasing)) { it / 14 } +
+                scaleIn(tween(650, easing = FastOutSlowInEasing), initialScale = 0.97f)
+        },
+        exit = fadeOut(tween(if (reduced) 100 else 280)),
+        modifier = modifier.fillMaxSize(),
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 10.dp),
+        ) {
+            // Keep the song information clear of the shrunken clock at top end.
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(end = 168.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = title,
+                    color = Color(0xFFF2F8FF),
+                    style = TextStyle(
+                        fontFamily = look.fonts.sans,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (info.isNotBlank()) {
+                    Text(
+                        text = info,
+                        color = Color(0xFFB9C7D8),
+                        style = TextStyle(fontFamily = look.fonts.sans, fontSize = 13.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                document?.credits?.take(2)?.takeIf { it.isNotEmpty() }?.let { credits ->
+                    Text(
+                        text = credits.joinToString("  ·  "),
+                        color = Color(0xFF8FA2B4),
+                        style = TextStyle(fontFamily = look.fonts.sans, fontSize = 12.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(top = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val lines = document?.lines
+                if (lines.isNullOrEmpty()) {
+                    Text(
+                        text = stringResource(if (loading) R.string.desk_lyrics_loading else R.string.desk_lyrics_empty),
+                        color = Color(0xFFC7D3E2).copy(alpha = 0.74f),
+                        style = TextStyle(
+                            fontFamily = look.fonts.sans,
+                            fontSize = 15.sp,
+                            textAlign = TextAlign.Center,
+                        ),
+                    )
+                } else {
+                    DeskLyricLines(
+                        lines = lines,
+                        activeIndex = activeIndex,
+                        reduced = reduced,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeskLyricLines(
+    lines: List<LyricLine>,
+    activeIndex: Int,
+    reduced: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+    val heights = remember(lines) { mutableStateMapOf<Int, Int>() }
+
+    LaunchedEffect(lines, listState) {
+        snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.map { it.index to it.size }.toMap()
+        }.collect { seen ->
+            for ((index, height) in seen) heights[index] = height
+        }
+    }
+
+    BoxWithConstraints(modifier) {
+        val halfViewport: Dp = maxHeight / 2
+        val viewportKey = maxHeight
+        // Item 0 and lines.last + 1 are spacers so the first and last lines can
+        // still be centered, exactly like PadTrack's real-height offsetTop trick.
+        val targetItem = activeIndex.coerceAtLeast(0).coerceAtMost(lines.lastIndex) + 1
+        LaunchedEffect(lines, activeIndex, reduced, viewportKey, listState) {
+            val viewport = snapshotFlow {
+                val info = listState.layoutInfo
+                info.viewportEndOffset - info.viewportStartOffset
+            }.first { it > 0 }
+            val center = run {
+                val info = listState.layoutInfo
+                (info.viewportStartOffset + info.viewportEndOffset) / 2f
+            }
+            var current = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetItem }
+            if (current == null) {
+                // A seek can jump far outside the composed window. Put the
+                // target in view first; the measured pass below centers it.
+                val estimate = heights[targetItem] ?: (viewport / 5).coerceAtLeast(1)
+                listState.scrollToItem(targetItem, scrollOffset = -((viewport - estimate) / 2))
+                withFrameNanos { }
+                current = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetItem }
+            }
+            val target = current ?: return@LaunchedEffect
+            val delta = target.offset - (center - target.size / 2f)
+            if (abs(delta) >= 0.5f) {
+                if (reduced) {
+                    listState.scrollBy(delta)
+                } else {
+                    listState.animateScrollBy(
+                        value = delta,
+                        animationSpec = tween(800, easing = FastOutSlowInEasing),
+                    )
+                }
+            }
+        }
+
+        LazyColumn(
+            state = listState,
+            userScrollEnabled = false,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    drawContent()
+                    // 16% fade at both ends, like PadTrack's mask-image.
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.16f to Color.Black,
+                            0.84f to Color.Black,
+                            1f to Color.Transparent,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                },
+        ) {
+            item(key = "desk-lyrics-top") { Spacer(Modifier.height(halfViewport)) }
+            itemsIndexed(lines, key = { index, _ -> "desk-lyric-$index" }) { index, line ->
+                LyricLineText(
+                    text = line.text,
+                    active = index == activeIndex,
+                    reduced = reduced,
+                    modifier = Modifier.onSizeChanged { height -> heights[index + 1] = height.height },
+                )
+            }
+            item(key = "desk-lyrics-bottom") { Spacer(Modifier.height(halfViewport)) }
+        }
+    }
+}
+
+@Composable
+private fun LyricLineText(
+    text: String,
+    active: Boolean,
+    reduced: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val look = LocalDeskLook.current
+    val duration = if (reduced) 120 else 550
+    val emphasis by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = tween(duration),
+        label = "deskLyricLineEmphasis",
+    )
+    val blur by animateDpAsState(
+        targetValue = if (active) 0.dp else 0.8.dp,
+        animationSpec = tween(duration),
+        label = "deskLyricLineBlur",
+    )
+    val color = lerp(Color(0xFF8FA3B8), Color(0xFFF2F8FF), emphasis)
+    Text(
+        text = text,
+        textAlign = TextAlign.Center,
+        style = TextStyle(
+            fontFamily = look.fonts.sans,
+            fontSize = 19.sp,
+            lineHeight = 31.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            color = color,
+            shadow = if (active) {
+                Shadow(color = Color(0x8096C8FF), offset = androidx.compose.ui.geometry.Offset.Zero, blurRadius = 22f)
+            } else {
+                null
+            },
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 9.dp)
+            .graphicsLayer {
+                scaleX = 0.96f + 0.06f * emphasis
+                scaleY = 0.96f + 0.06f * emphasis
+                transformOrigin = TransformOrigin(0.5f, 0.5f)
+            }
+            .alpha(0.55f + 0.45f * emphasis)
+            .blur(blur, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded),
+    )
+}
