@@ -225,6 +225,13 @@ android {
     }
 
     buildTypes {
+        // Local fork: debug builds get their own application ID so they can be
+        // installed beside a release-signed NectarLink on the same phone. A
+        // debug APK cannot replace the release (different signing key), and
+        // this also lets the dev build have its own identity and pairing.
+        getByName("debug") {
+            applicationIdSuffix = ".debug"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
