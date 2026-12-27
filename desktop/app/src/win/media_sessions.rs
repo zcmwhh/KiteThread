@@ -201,6 +201,7 @@ fn run(on_change: &OnChange) -> windows::core::Result<()> {
     let mut watched: Vec<GlobalSystemMediaTransportControlsSession> = Vec::new();
     let mut art = ArtCache::default();
     let mut timelines = SteadyTimelines::default();
+    let mut fallback = FallbackPositions::default();
     let mut last: Option<(Vec<MediaPlayer>, Instant)> = None;
     loop {
         // Hook up sessions that are new since last time, keeping their COM wrappers alive.
@@ -231,7 +232,9 @@ fn run(on_change: &OnChange) -> windows::core::Result<()> {
         with_sessions(|ids| ids.sync(&live));
         let current = manager.GetCurrentSession().ok();
         let mut players = snapshot(&live, current.as_ref(), &mut art);
-        timelines.steady(&mut players, Instant::now());
+        let now = Instant::now();
+        timelines.steady(&mut players, now);
+        fallback.steady(&mut players, now);
         let retry_soon = art.needs_retry(&players);
         let any_playing = players.iter().any(|p| p.playing);
         let has_sessions = !live.is_empty();
@@ -438,6 +441,72 @@ fn watch(
         }
     }))?;
     Ok(())
+}
+
+/// A clock for players that do not report a media timeline at all (NetEase
+/// Cloud Music is the usual one). Their SMTC position/duration stay empty, so
+/// without this the phone would always start the lyrics at 0:00, even when
+/// the song is already halfway through. The clock starts at zero when such a
+/// track is first seen and advances only while the session says it is playing.
+/// A reported or held timeline always wins and resets this clock.
+#[derive(Default)]
+struct FallbackPositions {
+    seen: HashMap<String, FallbackSeen>,
+}
+
+struct FallbackSeen {
+    title: Option<String>,
+    artist: Option<String>,
+    position: u64,
+    playing: bool,
+    at: Instant,
+}
+
+impl FallbackPositions {
+    /// A long sleep or an offline phone must not turn a 4-second poll gap
+    /// into a jump of ten minutes. Normal polls are 4s while a phone is
+    /// connected; ten seconds also covers a briefly delayed wake-up.
+    const MAX_STEP_MS: u64 = 10_000;
+
+    fn steady(&mut self, players: &mut [MediaPlayer], now: Instant) {
+        self.seen.retain(|id, _| players.iter().any(|p| &p.id == id));
+        for p in players.iter_mut() {
+            if let Some(position) = p.position {
+                self.seen.insert(
+                    p.id.clone(),
+                    FallbackSeen {
+                        title: p.title.clone(),
+                        artist: p.artist.clone(),
+                        position,
+                        playing: p.playing,
+                        at: now,
+                    },
+                );
+                continue;
+            }
+            let same_track = self
+                .seen
+                .get(&p.id)
+                .filter(|s| s.title == p.title && s.artist == p.artist);
+            let position = if let Some(s) = same_track {
+                let step = if s.playing { now.saturating_duration_since(s.at).as_millis() as u64 } else { 0 };
+                s.position.saturating_add(step.min(Self::MAX_STEP_MS))
+            } else {
+                0
+            };
+            p.position = Some(position);
+            self.seen.insert(
+                p.id.clone(),
+                FallbackSeen {
+                    title: p.title.clone(),
+                    artist: p.artist.clone(),
+                    position,
+                    playing: p.playing,
+                    at: now,
+                },
+            );
+        }
+    }
 }
 
 /// Every session but NectarLink's own, the one Windows considers current
@@ -1558,5 +1627,66 @@ mod tests {
             strip_instance_suffix("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify#2"),
             "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"
         );
+    }
+
+    #[test]
+    fn fallback_position_starts_at_zero_then_advances_only_while_playing() {
+        let mut fallback = FallbackPositions::default();
+        let start = Instant::now();
+        // NetEase-style player: SMTC has neither duration nor position.
+        let mut first = [playing("プロポーズ", None, false)];
+        fallback.steady(&mut first, start);
+        assert_eq!(first[0].position, Some(0));
+        assert_eq!(first[0].duration, None);
+
+        let mut later = [playing("プロポーズ", None, false)];
+        fallback.steady(&mut later, start + Duration::from_secs(4));
+        assert_eq!(later[0].position, Some(4_000));
+
+        // Pause freezes it, resuming continues from the frozen place.
+        let mut paused = [playing("プロポーズ", None, false)];
+        paused[0].playing = false;
+        fallback.steady(&mut paused, start + Duration::from_secs(5));
+        assert_eq!(paused[0].position, Some(5_000));
+        let mut still_paused = [playing("プロポーズ", None, false)];
+        still_paused[0].playing = false;
+        fallback.steady(&mut still_paused, start + Duration::from_secs(10));
+        assert_eq!(still_paused[0].position, Some(5_000));
+        let mut resumed = [playing("プロポーズ", None, false)];
+        fallback.steady(&mut resumed, start + Duration::from_secs(12));
+        assert_eq!(resumed[0].position, Some(5_000));
+        let mut running = [playing("プロポーズ", None, false)];
+        fallback.steady(&mut running, start + Duration::from_secs(16));
+        assert_eq!(running[0].position, Some(9_000));
+    }
+
+    #[test]
+    fn fallback_position_uses_a_reported_timeline_and_resets_on_track_change() {
+        let mut fallback = FallbackPositions::default();
+        let start = Instant::now();
+        let mut reported = [playing("Clip", Some((600_000, 12_345)), true)];
+        fallback.steady(&mut reported, start);
+        assert_eq!(reported[0].position, Some(12_345));
+
+        // If SMTC drops the timeline afterwards, continue from the reported position.
+        let mut missing = [playing("Clip", None, false)];
+        fallback.steady(&mut missing, start + Duration::from_secs(4));
+        assert_eq!(missing[0].position, Some(16_345));
+
+        // A different title without a timeline is a new track, starting at zero.
+        let mut next = [playing("Another", None, false)];
+        fallback.steady(&mut next, start + Duration::from_secs(5));
+        assert_eq!(next[0].position, Some(0));
+    }
+
+    #[test]
+    fn fallback_position_does_not_jump_after_a_long_gap() {
+        let mut fallback = FallbackPositions::default();
+        let start = Instant::now();
+        let mut first = [playing("Clip", None, false)];
+        fallback.steady(&mut first, start);
+        let mut later = [playing("Clip", None, false)];
+        fallback.steady(&mut later, start + Duration::from_secs(300));
+        assert_eq!(later[0].position, Some(FallbackPositions::MAX_STEP_MS));
     }
 }

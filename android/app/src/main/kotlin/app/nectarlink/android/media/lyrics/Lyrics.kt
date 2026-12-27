@@ -10,8 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** One timed lyric line; [timeMs] is from the start of the song. */
-data class LyricLine(val timeMs: Long, val text: String)
+/** One timed lyric line; [timeMs] is from the start of the song, [translation] is optional. */
+data class LyricLine(val timeMs: Long, val text: String, val translation: String? = null)
 
 /** A parsed LRC lyric and the credit lines that shouldn't scroll. */
 data class LyricsDocument(val lines: List<LyricLine>, val credits: List<String> = emptyList())
@@ -76,6 +76,24 @@ fun lyricLineIndex(lines: List<LyricLine>, positionMs: Long): Int {
         }
     }
     return found
+}
+
+/**
+ * Merges NetEase's `tlyric` into the original lines. Both are ordinary LRCs;
+ * timestamps usually match exactly, but a small tolerance keeps a translated
+ * line with the right source line when they differ by a few milliseconds.
+ * Lines without a translation stay as-is (no blank placeholder row).
+ */
+fun withTranslations(document: LyricsDocument, translatedText: String): LyricsDocument {
+    if (translatedText.isBlank()) return document
+    val translated = Lrc.parse(translatedText).lines
+    if (translated.isEmpty()) return document
+    val merged = document.lines.map { line ->
+        val closest = translated.minByOrNull { kotlin.math.abs(it.timeMs - line.timeMs) }
+        val translation = closest?.takeIf { kotlin.math.abs(it.timeMs - line.timeMs) <= 500L }?.text
+        line.copy(translation = translation)
+    }
+    return document.copy(lines = merged)
 }
 
 /**
@@ -159,7 +177,10 @@ private suspend fun fetchNeteaseLyrics(title: String, artist: String): LyricsDoc
                 JSONObject(json).optJSONObject("lrc")?.optString("lyric").orEmpty()
             }.getOrNull().orEmpty()
             if (text.isBlank()) return@withContext null
-            val document = Lrc.parse(text)
+            val translated = runCatching {
+                JSONObject(json).optJSONObject("tlyric")?.optString("lyric").orEmpty()
+            }.getOrNull().orEmpty()
+            val document = withTranslations(Lrc.parse(text), translated)
             document.takeIf { it.lines.isNotEmpty() }
         } catch (cancelled: CancellationException) {
             throw cancelled

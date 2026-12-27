@@ -23,6 +23,8 @@ data class DeskStyle(
     val media: Boolean = true,
     /** Scrolling PC lyrics with the blurred cover when the clock is at rest. */
     val lyrics: Boolean = true,
+    /** Show the song's translated lyric line under each original line. */
+    val lyricsTranslation: Boolean = true,
     val battery: Boolean = true,
     /** Night by itself when the light sensor says the room is dark. */
     val autoNight: Boolean = true,
@@ -74,6 +76,7 @@ data class DeskStyle(
             .putBoolean(DATE, date)
             .putBoolean(MEDIA, media)
             .putBoolean(LYRICS, lyrics)
+            .putBoolean(LYRICS_TRANSLATION, lyricsTranslation)
             .putBoolean(BATTERY, battery)
             .putBoolean(AUTO_NIGHT, autoNight)
             .putString(AUTO_RETURN, autoReturn.name)
@@ -89,6 +92,7 @@ data class DeskStyle(
         private const val DATE = "date"
         private const val MEDIA = "media"
         private const val LYRICS = "lyrics"
+        private const val LYRICS_TRANSLATION = "lyrics_translation"
         private const val BATTERY = "battery"
         private const val AUTO_NIGHT = "auto_night"
         private const val AUTO_RETURN = "auto_return"
@@ -110,6 +114,7 @@ data class DeskStyle(
                 date = p.getBoolean(DATE, default.date),
                 media = p.getBoolean(MEDIA, default.media),
                 lyrics = p.getBoolean(LYRICS, default.lyrics),
+                lyricsTranslation = p.getBoolean(LYRICS_TRANSLATION, default.lyricsTranslation),
                 battery = p.getBoolean(BATTERY, default.battery),
                 autoNight = p.getBoolean(AUTO_NIGHT, default.autoNight),
                 autoReturn = p.getString(AUTO_RETURN, null)

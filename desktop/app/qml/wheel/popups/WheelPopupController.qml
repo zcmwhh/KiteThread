@@ -13,7 +13,7 @@ import app.nectarlink
 //   }
 //
 //   // When the wheel selects a phone module (moduleId is fixed):
-//   //   "notifications" | "messages" | "calls" | "apps"
+//   //   "notifications" | "messages" | "calls" | "apps" | "photos"
 //   phonePopups.open("notifications", deviceId, deviceName, anchorX, anchorY)
 //
 //   // Optional explicit close (normal closing is automatic):
@@ -53,7 +53,8 @@ QtObject {
     signal popupClosed(string moduleId, string reason)
 
     function isModule(id) {
-        return id === "notifications" || id === "messages" || id === "calls" || id === "apps"
+        return id === "notifications" || id === "messages" || id === "calls"
+            || id === "apps" || id === "photos"
     }
 
     // Panel size (shadow excluded), sized for a compact flyout.
@@ -64,6 +65,8 @@ QtObject {
             return ({ width: 420, height: 620 })
         if (id === "apps")
             return ({ width: 440, height: 600 })
+        if (id === "photos")
+            return ({ width: 440, height: 620 })
         return ({ width: 420, height: 600 })
     }
 

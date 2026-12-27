@@ -185,6 +185,7 @@ const QML: &[&str] = &[
     "qml/wheel/popups/WheelCallsPopup.qml",
     "qml/wheel/popups/WheelMessagesPopup.qml",
     "qml/wheel/popups/WheelNotificationsPopup.qml",
+    "qml/wheel/popups/WheelPhotosPopup.qml",
     "qml/wheel/popups/WheelPopupController.qml",
     "qml/wheel/popups/WheelPopupEmpty.qml",
     "qml/wheel/popups/WheelPopupSearch.qml",

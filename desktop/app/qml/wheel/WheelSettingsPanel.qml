@@ -21,7 +21,7 @@ import "ShortcutStore.js" as ShortcutStore
  *   radius              252        (210 … 320 logical px)
  *   mode                "screen" | "cursor"
  *   pages               [{ id, title, enabled, subtitle?, icon?, locked? }]
- *   defaultPhoneModule  "notifications" | "messages" | "calls" | "apps"
+ *   defaultPhoneModule  "notifications" | "messages" | "calls" | "apps" | "photos"
  *   phoneModules        [{ id, label }]   label list for the picker
  *   triggerOptions      [{ id, label }]   the chips the host's hook supports
  *   showPreview         true            (hidden on narrow settings panes)
@@ -57,7 +57,8 @@ Column {
         { id: "notifications", label: qsTr("通知") },
         { id: "messages", label: qsTr("消息") },
         { id: "calls", label: qsTr("通话") },
-        { id: "apps", label: qsTr("应用") }
+        { id: "apps", label: qsTr("应用") },
+        { id: "photos", label: qsTr("照片") }
     ]
     property var triggerOptions: [
         { id: "CapsLock", label: "CapsLock" },
@@ -112,6 +113,7 @@ Column {
         { id: "messages", label: qsTr("消息"), icon: Icons.messages, kind: "phone-module" },
         { id: "calls", label: qsTr("通话"), icon: Icons.call, kind: "phone-module" },
         { id: "apps", label: qsTr("应用"), icon: Icons.apps, kind: "phone-module" },
+        { id: "photos", label: qsTr("照片"), icon: Icons.photo, kind: "phone-module" },
         { id: "music", label: qsTr("音乐"), icon: Icons.music, kind: "phone-module", subtitle: qsTr("示例") },
         { id: "camera", label: qsTr("相机"), icon: Icons.camera, kind: "phone-module", subtitle: qsTr("示例") },
         { id: "clipboard", label: qsTr("剪贴板"), icon: Icons.clipboard, kind: "phone-module", subtitle: qsTr("示例") },

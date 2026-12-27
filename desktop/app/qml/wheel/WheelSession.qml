@@ -116,6 +116,8 @@ QtObject {
                 { id: "calls", label: qsTr("通话"), icon: "call", kind: "phone-module",
                   badge: badgeText(AppController.missedCallsBadge) },
                 { id: "apps", label: qsTr("应用"), icon: "apps", kind: "phone-module",
+                  badge: "" },
+                { id: "photos", label: qsTr("照片"), icon: "photo", kind: "phone-module",
                   badge: "" }
             ]
         }

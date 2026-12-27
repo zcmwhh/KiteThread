@@ -672,6 +672,14 @@ private fun DeskContent(
                         tween(if (awake) 250 else 1_400),
                         label = "stripAlpha",
                     )
+                    // The lyric header carries the only time in lyric mode: the
+                    // original clock, date and status fade out instead of being
+                    // covered by a second clock.
+                    val deskChromeAlpha by animateFloatAsState(
+                        targetValue = if (lyricMode) 0f else 1f,
+                        animationSpec = tween(if (reduced) 80 else 280),
+                        label = "lyricDeskChromeAlpha",
+                    )
 
                     // Room above the time in portrait, from the screen's width as in the design.
                     val topGap = when {
@@ -692,6 +700,11 @@ private fun DeskContent(
                         visible = lyricMode,
                         player = activePlayer,
                         subtitle = summary?.subtitle,
+                        timeMinute = minute,
+                        timeSize = if (landscape) 42.dp else 34.dp,
+                        timeFace = face,
+                        h12 = h12,
+                        showTranslation = style.lyricsTranslation,
                         reduced = reduced,
                         modifier = Modifier
                             .fillMaxSize()
@@ -719,6 +732,7 @@ private fun DeskContent(
                                         transformOrigin = TransformOrigin(0.5f, 0f)
                                         scaleX = scale
                                         scaleY = scale
+                                        alpha = deskChromeAlpha
                                         translationX = lyricShiftX
                                         translationY = lift + lyricShiftY
                                     },
@@ -1143,7 +1157,7 @@ private fun WindowBrightness(value: Float?) {
 
 /** The time, as wide as the screen allows: tabular digits, a soft colon, a quiet AM/PM. Changed digits ease in. */
 @Composable
-private fun DeskTime(
+internal fun DeskTime(
     minute: Long,
     size: Dp,
     face: DeskStyle.Face,

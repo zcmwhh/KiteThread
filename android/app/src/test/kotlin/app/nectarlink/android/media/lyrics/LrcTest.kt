@@ -76,4 +76,28 @@ class LrcTest {
         assertEquals(5_000L, lyricPositionMs(5_000L, null, true, 100L, 100L))
         assertNull(lyricPositionMs(0L, 60_000L, true, 0L, 0L).takeIf { it < 0L })
     }
+
+    @Test
+    fun translationLinesMergeByTimeAndMissingTranslationsStayBlank() {
+        val original = LyricsDocument(
+            listOf(
+                LyricLine(1_000L, "one"),
+                LyricLine(2_000L, "two"),
+                LyricLine(3_000L, "three"),
+            ),
+            credits = listOf("作词: someone"),
+        )
+        val translations = "[00:01.20]一\n[00:02.00]二\n[00:03.05]三"
+        val merged = withTranslations(original, translations)
+        assertEquals("一", merged.lines[0].translation)
+        assertEquals("二", merged.lines[1].translation)
+        assertEquals("三", merged.lines[2].translation)
+        assertEquals(original.credits, merged.credits)
+
+        val partial = withTranslations(original, "[00:02.00]二")
+        assertNull(partial.lines[0].translation)
+        assertEquals("二", partial.lines[1].translation)
+        assertNull(partial.lines[2].translation)
+        assertEquals(original, withTranslations(original, ""))
+    }
 }

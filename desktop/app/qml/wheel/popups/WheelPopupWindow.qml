@@ -14,7 +14,7 @@ import app.nectarlink
 //     phonePopups.open(moduleId, deviceId, deviceName, anchorX, anchorY)
 //     phonePopups.close()
 //
-// moduleId is one of "notifications" | "messages" | "calls" | "apps".
+// moduleId is one of "notifications" | "messages" | "calls" | "apps" | "photos".
 // `deviceId` / `deviceName` are the wheel's current phone (deviceId may be "":
 // the popup still opens and shows its "pair your phone" state). anchorX /
 // anchorY are logical screen coordinates (wheel centre or pointer); the popup
@@ -76,16 +76,19 @@ Window {
         : moduleId === "messages" ? qsTr("Messages")
         : moduleId === "calls" ? qsTr("Calls")
         : moduleId === "apps" ? qsTr("Apps")
+        : moduleId === "photos" ? qsTr("Photos")
         : qsTr("Phone")
     readonly property string moduleIcon: moduleId === "notifications" ? Icons.bell
         : moduleId === "messages" ? Icons.messages
         : moduleId === "calls" ? Icons.call
         : moduleId === "apps" ? Icons.apps
+        : moduleId === "photos" ? Icons.photo
         : Icons.phone
     readonly property string contentUrl: moduleId === "notifications" ? Qt.resolvedUrl("WheelNotificationsPopup.qml")
         : moduleId === "messages" ? Qt.resolvedUrl("WheelMessagesPopup.qml")
         : moduleId === "calls" ? Qt.resolvedUrl("WheelCallsPopup.qml")
         : moduleId === "apps" ? Qt.resolvedUrl("WheelAppsPopup.qml")
+        : moduleId === "photos" ? Qt.resolvedUrl("WheelPhotosPopup.qml")
         : ""
 
     width: Math.round(popupWidth + shadowMargin * 2)

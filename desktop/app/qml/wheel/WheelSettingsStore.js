@@ -17,7 +17,7 @@ var VERSION = 1;
 var HOLD_MIN = 80, HOLD_MAX = 2000, HOLD_STEP = 10;
 var DEAD_ZONE_MIN = 40, DEAD_ZONE_MAX = 120;
 var RADIUS_MIN = 210, RADIUS_MAX = 320;
-var PHONE_MODULES = ["notifications", "messages", "calls", "apps"];
+var PHONE_MODULES = ["notifications", "messages", "calls", "apps", "photos"];
 var TRIGGER_KEYS = ["CapsLock", "RightAlt", "F8", "F9", "F10", "MiddleMouse", "XButton1", "XButton2"];
 
 // The registry of pages this build knows how to draw without loading code by
@@ -28,7 +28,7 @@ var TRIGGER_KEYS = ["CapsLock", "RightAlt", "F8", "F9", "F10", "MiddleMouse", "X
 var PAGE_CATALOG = [
     {
         id: "phone", title: "手机功能", icon: "phone", locked: true, defaultEnabled: true,
-        subtitle: "通知、消息、通话、应用"
+        subtitle: "通知、消息、通话、照片、应用"
     },
     {
         id: "taskbar", title: "任务栏应用", icon: "apps", locked: false, defaultEnabled: true,

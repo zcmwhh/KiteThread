@@ -1470,6 +1470,7 @@
     <string name="desk_show_date">日期</string>
     <string name="desk_show_media">電腦媒體和音量</string>
     <string name="desk_show_lyrics">滾動歌詞</string>
+    <string name="desk_show_lyrics_translation">歌詞翻譯</string>
     <string name="desk_lyrics_loading">正在載入歌詞…</string>
     <string name="desk_lyrics_empty">這首歌暫無歌詞</string>
     <string name="desk_show_battery">電量</string>

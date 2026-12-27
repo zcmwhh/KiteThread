@@ -218,6 +218,11 @@ private fun ColumnScope.CustomizeBody(
     SwitchRow(stringResource(R.string.desk_show_battery), style.battery) { onStyle(style.copy(battery = it)) }
     SwitchRow(stringResource(R.string.desk_show_media), style.media) { onStyle(style.copy(media = it)) }
     SwitchRow(stringResource(R.string.desk_show_lyrics), style.lyrics) { onStyle(style.copy(lyrics = it)) }
+    if (style.lyrics) {
+        SwitchRow(stringResource(R.string.desk_show_lyrics_translation), style.lyricsTranslation) {
+            onStyle(style.copy(lyricsTranslation = it))
+        }
+    }
     SwitchRow(stringResource(R.string.desk_show_seconds), style.seconds) { onStyle(style.copy(seconds = it)) }
 
     SectionLabel(stringResource(R.string.desk_night))

@@ -128,3 +128,16 @@ worktree 在 ASCII 路径建立构建/开发树：
   `D:\hbtools\gradle-home`；官方包下载见 `D:\hbtools\android-dl`。
 - 4GB/4 核模拟器重启时发生过一次整机强制重启（Windows `Kernel-Power 41`，
   无 minidump，不能确定根因）；之后统一用 2GB/2 核轻量配置。
+
+## 一键部署脚本（2026-12-28）
+
+- `D:\hbtools\deploy-debug.ps1`（`D:\hbtools\deploy-debug.cmd`；工作区 `部署手机调试版.cmd`）：
+  自动优先选在线实体设备；没有时 `adb mdns services` 找无线调试地址并 connect；增量
+  `assembleGithubDebug -Pnectarlink.abis=arm64-v8a`（`-NoBuild` 跳过）；`adb install -r -d`
+  覆盖 `app.nectarlink.debug`（同 debug 签名/包名，保留配对、设置与数据）；启动并抓
+  最近 300 行 fatal；打印 versionName。`-Serial emulator-5554` 指定模拟器；
+  `-NoLaunch` 只安装不启动。
+- 已实测：K80 无线 ADB（`adb-OVXS..._adb-tls-connect._tcp`）上 `-NoBuild` 覆盖安装、
+  启动与 logcat 检查成功；最终 APK 也通过 `-NoBuild -NoLaunch` 安装成功。
+- K80 上 `app.nectarlink.debug` 的照片权限已通过 `pm grant READ_MEDIA_IMAGES/
+  READ_MEDIA_VIDEO/READ_MEDIA_VISUAL_USER_SELECTED` 授予（供 PC 照片弹窗测试）。

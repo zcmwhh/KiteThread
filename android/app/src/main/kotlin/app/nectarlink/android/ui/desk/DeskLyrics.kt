@@ -13,7 +13,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -156,10 +160,16 @@ internal fun DeskLyricBackdrop(
  * and an in-flight result is kept by [LyricsRepository].
  */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 internal fun DeskLyricsOverlay(
     visible: Boolean,
     player: PcMedia.Player?,
     subtitle: String?,
+    timeMinute: Long,
+    timeSize: Dp,
+    timeFace: DeskStyle.Face,
+    h12: Boolean,
+    showTranslation: Boolean,
     reduced: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -193,19 +203,17 @@ internal fun DeskLyricsOverlay(
     }
 
     val trackKey = listOf(player?.pc.orEmpty(), player?.player?.id.orEmpty(), title, artist).joinToString("|")
-    val positionMs = remember(trackKey) { mutableLongStateOf(0L) }
+    // Start from the current playback position, not 0: lyrics can be entered
+    // halfway through a song, and the first frame must already be at that line.
+    val positionMs = remember(trackKey, visible) {
+        mutableLongStateOf(currentLyricPosition(player, SystemClock.elapsedRealtime()))
+    }
     val latestPlayer by rememberUpdatedState(player)
     LaunchedEffect(trackKey, visible) {
         if (!visible) return@LaunchedEffect
         while (isActive) {
             val current = latestPlayer ?: break
-            positionMs.longValue = lyricPositionMs(
-                basePositionMs = (current.player.position ?: 0UL).toLong(),
-                durationMs = current.player.duration?.toLong(),
-                playing = current.player.playing,
-                atElapsedMs = current.atElapsedMs,
-                nowElapsedMs = SystemClock.elapsedRealtime(),
-            )
+            positionMs.longValue = currentLyricPosition(current, SystemClock.elapsedRealtime())
             delay(80L)
         }
     }
@@ -245,42 +253,54 @@ internal fun DeskLyricsOverlay(
                 .fillMaxSize()
                 .padding(start = 22.dp, end = 22.dp, top = 14.dp, bottom = 10.dp),
         ) {
-            // Keep the song information clear of the shrunken clock at top end.
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(end = 168.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+            // PadTrack's header: song information on the left, only the time on
+            // the right, both centred as one row. Each left line marquees inside
+            // its own weight(1f) column so long text can never run under the time.
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Text(
-                    text = title,
-                    color = Color(0xFFF2F8FF),
-                    style = TextStyle(
-                        fontFamily = look.fonts.sans,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Column(
+                    Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    HeaderMarquee(
+                        text = title,
+                        color = Color(0xFFF2F8FF),
+                        style = TextStyle(
+                            fontFamily = look.fonts.sans,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        reduced = reduced,
+                    )
+                    if (info.isNotBlank()) {
+                        HeaderMarquee(
+                            text = info,
+                            color = Color(0xFFB9C7D8),
+                            style = TextStyle(fontFamily = look.fonts.sans, fontSize = 13.sp),
+                            reduced = reduced,
+                        )
+                    }
+                    document?.credits?.take(2)?.takeIf { it.isNotEmpty() }?.let { credits ->
+                        HeaderMarquee(
+                            text = credits.joinToString("  ·  "),
+                            color = Color(0xFF8FA2B4),
+                            style = TextStyle(fontFamily = look.fonts.sans, fontSize = 12.sp),
+                            reduced = reduced,
+                        )
+                    }
+                }
+                DeskTime(
+                    minute = timeMinute,
+                    size = timeSize,
+                    face = timeFace,
+                    h12 = h12,
+                    seconds = false,
+                    stacked = false,
+                    night = false,
                 )
-                if (info.isNotBlank()) {
-                    Text(
-                        text = info,
-                        color = Color(0xFFB9C7D8),
-                        style = TextStyle(fontFamily = look.fonts.sans, fontSize = 13.sp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                document?.credits?.take(2)?.takeIf { it.isNotEmpty() }?.let { credits ->
-                    Text(
-                        text = credits.joinToString("  ·  "),
-                        color = Color(0xFF8FA2B4),
-                        style = TextStyle(fontFamily = look.fonts.sans, fontSize = 12.sp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
             Box(
                 Modifier
@@ -304,6 +324,7 @@ internal fun DeskLyricsOverlay(
                     DeskLyricLines(
                         lines = lines,
                         activeIndex = activeIndex,
+                        showTranslation = showTranslation,
                         reduced = reduced,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -313,10 +334,55 @@ internal fun DeskLyricsOverlay(
     }
 }
 
+/** The current position for [player], using its last snapshot plus elapsed play time. */
+internal fun currentLyricPosition(player: PcMedia.Player?, nowElapsedMs: Long): Long {
+    if (player == null) return 0L
+    return lyricPositionMs(
+        basePositionMs = (player.player.position ?: 0UL).toLong(),
+        durationMs = player.player.duration?.toLong(),
+        playing = player.player.playing,
+        atElapsedMs = player.atElapsedMs,
+        nowElapsedMs = nowElapsedMs,
+    )
+}
+
+/** A single-line header label that scrolls horizontally only while it overflows. */
+@Composable
+@OptIn(ExperimentalFoundationApi::class)
+private fun HeaderMarquee(
+    text: String,
+    color: Color,
+    style: TextStyle,
+    reduced: Boolean,
+) {
+    val marquee = if (reduced) {
+        Modifier
+    } else {
+        Modifier.basicMarquee(
+            iterations = Int.MAX_VALUE,
+            initialDelayMillis = 1600,
+            velocity = 28.dp,
+        )
+    }
+    Text(
+        text = text,
+        color = color,
+        style = style,
+        maxLines = 1,
+        softWrap = false,
+        overflow = if (reduced) TextOverflow.Ellipsis else TextOverflow.Clip,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clipToBounds()
+            .then(marquee),
+    )
+}
+
 @Composable
 private fun DeskLyricLines(
     lines: List<LyricLine>,
     activeIndex: Int,
+    showTranslation: Boolean,
     reduced: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -337,7 +403,7 @@ private fun DeskLyricLines(
         // Item 0 and lines.last + 1 are spacers so the first and last lines can
         // still be centered, exactly like PadTrack's real-height offsetTop trick.
         val targetItem = activeIndex.coerceAtLeast(0).coerceAtMost(lines.lastIndex) + 1
-        LaunchedEffect(lines, activeIndex, reduced, viewportKey, listState) {
+        LaunchedEffect(lines, activeIndex, showTranslation, reduced, viewportKey, listState) {
             val viewport = snapshotFlow {
                 val info = listState.layoutInfo
                 info.viewportEndOffset - info.viewportStartOffset
@@ -393,6 +459,8 @@ private fun DeskLyricLines(
             itemsIndexed(lines, key = { index, _ -> "desk-lyric-$index" }) { index, line ->
                 LyricLineText(
                     text = line.text,
+                    translation = line.translation,
+                    showTranslation = showTranslation,
                     active = index == activeIndex,
                     reduced = reduced,
                     modifier = Modifier.onSizeChanged { height -> heights[index + 1] = height.height },
@@ -406,6 +474,8 @@ private fun DeskLyricLines(
 @Composable
 private fun LyricLineText(
     text: String,
+    translation: String?,
+    showTranslation: Boolean,
     active: Boolean,
     reduced: Boolean,
     modifier: Modifier = Modifier,
@@ -423,21 +493,7 @@ private fun LyricLineText(
         label = "deskLyricLineBlur",
     )
     val color = lerp(Color(0xFF8FA3B8), Color(0xFFF2F8FF), emphasis)
-    Text(
-        text = text,
-        textAlign = TextAlign.Center,
-        style = TextStyle(
-            fontFamily = look.fonts.sans,
-            fontSize = 19.sp,
-            lineHeight = 31.sp,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-            color = color,
-            shadow = if (active) {
-                Shadow(color = Color(0x8096C8FF), offset = androidx.compose.ui.geometry.Offset.Zero, blurRadius = 22f)
-            } else {
-                null
-            },
-        ),
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 9.dp)
@@ -448,5 +504,38 @@ private fun LyricLineText(
             }
             .alpha(0.55f + 0.45f * emphasis)
             .blur(blur, androidx.compose.ui.draw.BlurredEdgeTreatment.Unbounded),
-    )
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = text,
+            textAlign = TextAlign.Center,
+            style = TextStyle(
+                fontFamily = look.fonts.sans,
+                fontSize = 19.sp,
+                lineHeight = 31.sp,
+                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                color = color,
+                shadow = if (active) {
+                    Shadow(color = Color(0x8096C8FF), offset = androidx.compose.ui.geometry.Offset.Zero, blurRadius = 22f)
+                } else {
+                    null
+                },
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (showTranslation && !translation.isNullOrBlank()) {
+            Text(
+                text = translation,
+                textAlign = TextAlign.Center,
+                style = TextStyle(
+                    fontFamily = look.fonts.sans,
+                    fontSize = 13.sp,
+                    lineHeight = 21.sp,
+                    fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                    color = lerp(Color(0xFF8FA3B8), Color(0xFFD6E8FA), emphasis),
+                ),
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            )
+        }
+    }
 }

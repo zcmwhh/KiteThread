@@ -229,6 +229,7 @@ fun HomeScreen(
     onWake: (pcId: String) -> Unit,
     onSetReconnect: (pcId: String, on: Boolean) -> Unit,
     onRemote: (pcId: String) -> Unit,
+    onTablet: (pcId: String) -> Unit = {},
     onDeck: (pcId: String) -> Unit,
     onDesk: (pcId: String) -> Unit = {},
     onRecord: (pcId: String) -> Unit,
@@ -557,6 +558,19 @@ fun HomeScreen(
                         selectedId = activeDevice?.id,
                         onSelect = { selectedDeviceId = it },
                     )
+                }
+            }
+
+            // Clear entry to the full-screen Tablet mode for any paired PC.
+            if (!editState.editing) {
+                val tabletEntryPcId = state.devices.firstOrNull { !it.isAndroid && it.online }?.id
+                    ?: state.devices.firstOrNull { !it.isAndroid }?.id
+                if (tabletEntryPcId != null) {
+                    item(key = "home_tablet_entry", contentType = "tablet_entry") {
+                        app.nectarlink.android.ui.tablet.TabletModeEntryCard(
+                            onClick = { onTablet(tabletEntryPcId) },
+                        )
+                    }
                 }
             }
 

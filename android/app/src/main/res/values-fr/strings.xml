@@ -1422,6 +1422,7 @@
     <string name="desk_show_date">Date</string>
     <string name="desk_show_media">Médias et volume du PC</string>
     <string name="desk_show_lyrics">Scrolling lyrics</string>
+    <string name="desk_show_lyrics_translation">Lyric translation</string>
     <string name="desk_lyrics_loading">Loading lyrics…</string>
     <string name="desk_lyrics_empty">No lyrics for this song</string>
     <string name="desk_show_battery">Batterie</string>
