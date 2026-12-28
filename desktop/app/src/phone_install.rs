@@ -15,10 +15,11 @@
 //! 2. **The phone.** Plugged in, with USB debugging on and this PC allowed.
 //!    On Windows, a phone whose USB debugging has no driver is noticed, since
 //!    `adb` can't see it at all then.
-//! 3. **The app.** The newest phone app on this PC's update channel, from the
-//!    same release feed the updater uses and checked against its SHA-256,
-//!    sent straight to the phone's package manager, then opened. What the
-//!    phone says when it refuses is turned into what to do about it.
+//! 3. **The app.** This fork's signed release APK, bundled in `fork-phone-app`
+//!    next to the PC app (or named by `NECTARLINK_FORK_APK`), checked against
+//!    its SHA-256, sent straight to the phone's package manager, then opened.
+//!    It never falls back to the upstream GitHub release. What the phone says
+//!    when it refuses is turned into what to do about it.
 
 use std::{
     io::Read,
@@ -45,7 +46,8 @@ const DOWNLOADS: &str = "https://dl.google.com/android/repository/";
 /// The repository file is about 450 KB; the tools about 8 to 17 MB.
 const MAX_REPOSITORY: usize = 8 * 1024 * 1024;
 const MAX_TOOLS: u64 = 64 * 1024 * 1024;
-const MAX_APK: u64 = 256 * 1024 * 1024;
+/// Directory next to the PC app holding this fork's signed Android APK.
+const FORK_APK_DIR: &str = "fork-phone-app";
 
 /// How often an open page looks for phones.
 const POLL: Duration = Duration::from_millis(1500);
@@ -243,9 +245,9 @@ pub fn watch(on: bool) {
         }
     });
     // The version an install would put on a phone, for the page to show.
-    let _ = std::thread::Builder::new().name("phone-install-feed".into()).spawn(|| {
-        if let Ok(file) = latest_apk() {
-            update(|s| s.latest = Some(file.0));
+    let _ = std::thread::Builder::new().name("phone-install-version".into()).spawn(|| {
+        if let Ok((version, _)) = latest_apk() {
+            update(|s| s.latest = Some(version));
         }
     });
 }
@@ -655,55 +657,74 @@ fn crc32(data: &[u8]) -> u32 {
 
 // ---- The phone app ----
 
-/// The newest phone app on this PC's update channel: (version, file).
-fn latest_apk() -> Result<(String, crate::feed::FeedFile), String> {
-    let channel = crate::updater::channel();
-    let feed = crate::feed::fetch(channel)?.ok_or("no release feed")?;
-    if too_old(&feed.version, channel, env!("CARGO_PKG_VERSION")) {
-        return Err(format!("the release feed offers {}, older than this app", feed.version));
+fn fork_apk_file() -> Result<PathBuf, String> {
+    if let Some(path) = std::env::var_os("NECTARLINK_FORK_APK") {
+        let path = PathBuf::from(path);
+        if path.is_file() {
+            return Ok(path);
+        }
     }
-    let file = feed
-        .files
-        .into_iter()
-        .find(|f| f.name.ends_with("-android.apk"))
-        .ok_or("no phone app in the release")?;
-    Ok((feed.version, file))
+    let mut folders = Vec::new();
+    if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)) {
+        folders.push(dir.join(FORK_APK_DIR));
+    }
+    if let Some(dir) = data_dir() {
+        folders.push(dir.join(FORK_APK_DIR));
+    }
+    for folder in folders {
+        let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+        let mut apks: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.extension()
+                    .and_then(|ext| ext.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("apk"))
+            })
+            .collect();
+        apks.sort();
+        if let Some(path) = apks.pop() {
+            return Ok(path);
+        }
+    }
+    Err(format!(
+        "this fork's phone app is missing: put the signed release APK in '{FORK_APK_DIR}' next to the PC app (or set NECTARLINK_FORK_APK)"
+    ))
 }
 
-/// Whether a feed offering `offered` on `channel` is older than this PC app,
-/// `current`: an old signed feed served again, which would put a phone app
-/// with known flaws on a phone. Only on the channel this build came from: a
-/// nightly build following Stable is ahead of the stable feed by design.
-fn too_old(offered: &str, channel: version::Channel, current: &str) -> bool {
-    version::channel_of(current) == channel && version::is_newer(current, offered)
+/// This fork's phone app: (version, file). Unlike upstream, never the release feed.
+fn latest_apk() -> Result<(String, PathBuf), String> {
+    let path = fork_apk_file()?;
+    Ok((env!("CARGO_PKG_VERSION").to_owned(), path))
 }
 
-/// The phone app, downloaded (or already here) and checked. Older ones go.
+/// The fork phone app, copied from the installed bundle into the cache and checked.
 fn phone_app(serial: &str) -> Result<(String, PathBuf), Problem> {
-    let (version, file) = latest_apk().map_err(Problem::Download)?;
+    let (version, source) = latest_apk().map_err(Problem::Download)?;
     let data = data_dir().ok_or_else(|| Problem::Download("no data folder".into()))?;
     let dir = data.join("cache").join("phone-app");
     std::fs::create_dir_all(&dir).map_err(|e| Problem::Download(e.to_string()))?;
+    let name = source
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| Problem::Download("the fork phone APK has no file name".into()))?
+        .to_owned();
     for old in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-        if old.file_name().to_string_lossy() != file.name {
+        if old.file_name().to_string_lossy() != name {
             let _ = std::fs::remove_file(old.path());
         }
     }
-    let path = dir.join(&file.name);
-    if sha256_file(&path).is_ok_and(|h| h == file.sha256) {
+    let expected = sha256_file(&source).map_err(|e| Problem::Download(e.to_string()))?;
+    let path = dir.join(&name);
+    if sha256_file(&path).is_ok_and(|h| h == expected) {
         return Ok((version, path));
     }
-    let total = file.size;
-    let mut last = Instant::now();
-    http::download(&file.url, &path, MAX_APK, |done, of| {
-        if last.elapsed() > Duration::from_millis(120) {
-            last = Instant::now();
-            let total = if total > 0 { total } else { of };
-            update(|s| s.job = Job::Downloading { serial: serial.to_owned(), done, total });
-        }
-    })
-    .map_err(Problem::Download)?;
-    if sha256_file(&path).ok().as_deref() != Some(file.sha256.as_str()) {
+    let _ = std::fs::remove_file(&path);
+    let size = std::fs::metadata(&source).map(|m| m.len()).unwrap_or(0);
+    update(|s| s.job = Job::Downloading { serial: serial.to_owned(), done: 0, total: size });
+    std::fs::copy(&source, &path).map_err(|e| Problem::Download(e.to_string()))?;
+    update(|s| s.job = Job::Downloading { serial: serial.to_owned(), done: size, total: size });
+    if sha256_file(&path).ok().as_deref() != Some(expected.as_str()) {
         let _ = std::fs::remove_file(&path);
         return Err(Problem::Damaged);
     }
@@ -859,17 +880,6 @@ fn driver_missing() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn an_old_feed_on_this_builds_channel_is_refused() {
-        use version::Channel::{Nightly, Stable};
-        assert!(too_old("0.1.5", Stable, "0.1.6"), "an older release served again");
-        assert!(!too_old("0.1.6", Stable, "0.1.6"));
-        assert!(!too_old("0.1.7", Stable, "0.1.6"));
-        assert!(too_old("0.1.7-nightly.2", Nightly, "0.1.7-nightly.3"));
-        assert!(!too_old("0.1.7-nightly.4", Nightly, "0.1.7-nightly.3"));
-        assert!(!too_old("0.1.6", Stable, "0.1.7-nightly.3"), "a nightly build following Stable");
-    }
 
     const REPOSITORY_SAMPLE: &str = r#"<sdk:sdk-repository>
 <remotePackage path="platform-tools">

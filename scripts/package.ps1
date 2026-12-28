@@ -153,6 +153,22 @@ Copy-Item $vcamDll $stage
 Copy-Item $credprovDll $stage
 Copy-Item $shellMenuDll $stage
 Copy-Item $thumbProvDll $stage
+# Fork: Settings > Install on a phone installs our signed fork APK, never
+# the upstream release feed. NECTARLINK_FORK_APK (a path) wins; otherwise the
+# workspace's fork-release beside the repository is used when present.
+$forkApk = $env:NECTARLINK_FORK_APK
+if (-not $forkApk) {
+    $candidate = Join-Path (Split-Path $root -Parent) "fork-release\android\Nectarlink-$version-release-arm64.apk"
+    if (Test-Path $candidate) { $forkApk = $candidate }
+}
+if ($forkApk -and (Test-Path $forkApk)) {
+    $forkDir = Join-Path $stage 'fork-phone-app'
+    New-Item -ItemType Directory -Force $forkDir | Out-Null
+    Copy-Item (Resolve-Path $forkApk).Path (Join-Path $forkDir (Split-Path $forkApk -Leaf))
+    Write-Host "Fork phone app staged: $forkApk"
+} else {
+    Write-Warning "Fork phone APK not found (set NECTARLINK_FORK_APK); Install on a phone will report it missing instead of using upstream."
+}
 
 # Only the languages Settings offers (i18n::LANGUAGES) ship: a catalogue still being
 # translated stays out, so "System" never switches to a half-translated language.

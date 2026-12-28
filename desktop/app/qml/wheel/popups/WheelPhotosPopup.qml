@@ -348,6 +348,15 @@ Item {
         root.clearSelection()
         if (search.text.length > 0)
             search.clear()
+        // The popup window binds deviceId from its Loader's onLoaded, which
+        // runs after this item's Component.onCompleted. In lightweight mode
+        // there is no main window whose Photos page could have opened the
+        // gallery first, so the initial open above can see an empty id and
+        // do nothing. Open again whenever the real device arrives (or
+        // changes): Photos.open is a no-op when this phone is already
+        // loading/loaded, and otherwise starts the gallery itself.
+        if (root.deviceId.length > 0)
+            Photos.open(root.deviceId)
     }
 
     Timer {

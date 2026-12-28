@@ -704,6 +704,10 @@ type CachedArtEntry = (u8, Option<(String, Vec<u8>)>);
 struct ArtCache {
     by_track: HashMap<String, CachedArtEntry>,
     by_album: HashMap<String, (String, Vec<u8>)>,
+    /// Which album each accepted artwork hash belongs to. A "new" track whose
+    /// thumbnail is still the previous song's picture would otherwise get
+    /// that old picture cached under its own key forever.
+    art_homes: HashMap<String, Option<String>>,
 }
 
 impl ArtCache {
@@ -726,7 +730,9 @@ impl ArtCache {
         Some(
             crate::core_host::try_data_dir()?
                 .join("cache")
-                .join("art")
+                // Old versions could cache a previous track's thumbnail under
+                // the new track's key; a new directory leaves those behind.
+                .join("art-v2")
                 .join(format!("pc-track-{:016x}.img", fnv(track.as_bytes()))),
         )
     }
@@ -735,7 +741,7 @@ impl ArtCache {
         Some(
             crate::core_host::try_data_dir()?
                 .join("cache")
-                .join("art")
+                .join("art-v2")
                 .join(format!("pc-album-{:016x}.img", fnv(album.as_bytes()))),
         )
     }
@@ -762,12 +768,16 @@ impl ArtCache {
         if self.by_album.len() > 32 {
             self.by_album.clear();
         }
+        if self.art_homes.len() > 128 {
+            self.art_homes.clear();
+        }
         if !self.by_track.contains_key(&track)
             && let Some(path) = disk_path.as_ref()
             && let Ok(bytes) = std::fs::read(path)
             && !bytes.is_empty()
         {
             let entry = (format!("{:016x}", fnv(&bytes)), bytes);
+            self.art_homes.insert(entry.0.clone(), alb_key.clone());
             if let Some(ak) = alb_key.as_ref() {
                 self.by_album.insert(ak.clone(), entry.clone());
             }
@@ -776,12 +786,34 @@ impl ArtCache {
         }
 
         let prev_attempts = self.by_track.get(&track).map_or(0, |(a, _)| *a);
+        // Players often publish the next title a moment before SMTC swaps the
+        // old Thumbnail stream for the new one. Never read a brand-new
+        // track's artwork on its first look: wait for the 400ms retry so the
+        // thumbnail has a chance to catch up. A legitimately shared album
+        // cover is still accepted on that retry (its hash belongs to the
+        // same album).
+        if prev_attempts == 0 && has_smtc_thumb {
+            self.by_track.insert(track, (1, None));
+            return None;
+        }
         if prev_attempts >= MAX_ART_ATTEMPTS && !has_smtc_thumb {
             return None;
         }
         let attempts = prev_attempts.saturating_add(1);
         let resolved = if has_smtc_thumb { read() } else { None };
         if let Some(bytes) = resolved {
+            let hash = format!("{:016x}", fnv(&bytes));
+            let stale_from_another_album = match self.art_homes.get(&hash) {
+                Some(previous_album) => previous_album.is_none() || previous_album != &alb_key,
+                None => false,
+            };
+            if stale_from_another_album {
+                // The player is still exposing the previous track's cover.
+                // Keep the placeholder and ask again next poll instead of
+                // pinning the old picture to this track forever.
+                self.by_track.insert(track, (attempts, None));
+                return None;
+            }
             if let Some(path) = disk_path.as_ref() {
                 let _ = std::fs::create_dir_all(path.parent().unwrap_or(std::path::Path::new(".")))
                     .and_then(|()| std::fs::write(path, &bytes));
@@ -792,8 +824,9 @@ impl ArtCache {
                 let _ = std::fs::create_dir_all(album_path.parent().unwrap_or(std::path::Path::new(".")))
                     .and_then(|()| std::fs::write(album_path, &bytes));
             }
-            let entry = (format!("{:016x}", fnv(&bytes)), bytes);
-            if let Some(ak) = alb_key {
+            let entry = (hash, bytes);
+            self.art_homes.insert(entry.0.clone(), alb_key.clone());
+            if let Some(ak) = alb_key.clone() {
                 self.by_album.insert(ak, entry.clone());
             }
             self.by_track.insert(track, (attempts, Some(entry.clone())));
@@ -805,6 +838,7 @@ impl ArtCache {
             && let Some(ak) = alb_key.as_ref()
         {
             if let Some(cached_album) = self.by_album.get(ak).cloned() {
+                self.art_homes.insert(cached_album.0.clone(), Some(ak.clone()));
                 self.by_track.insert(track, (attempts, Some(cached_album.clone())));
                 return Some(cached_album);
             }
@@ -813,6 +847,7 @@ impl ArtCache {
                 && !bytes.is_empty()
             {
                 let entry = (format!("{:016x}", fnv(&bytes)), bytes);
+                self.art_homes.insert(entry.0.clone(), Some(ak.clone()));
                 self.by_album.insert(ak.clone(), entry.clone());
                 self.by_track.insert(track, (attempts, Some(entry.clone())));
                 return Some(entry);
@@ -1577,6 +1612,14 @@ mod tests {
         let mut reads = 0;
         let title = Some("Song".to_owned());
         let album = Some("Album".to_owned());
+        let first = cache.get("app", &title, &None, &album, true, || {
+            reads += 1;
+            Some(vec![1, 2, 3])
+        });
+        // A new track's first look is held for 400ms so SMTC's old thumbnail
+        // cannot be cached under the new title.
+        assert!(first.is_none());
+        assert_eq!(reads, 0);
         for _ in 0..3 {
             let art = cache.get("app", &title, &None, &album, true, || {
                 reads += 1;
@@ -1588,6 +1631,74 @@ mod tests {
         assert!(cache.get("app", &Some("Other".into()), &None, &None, false, || None).is_none());
         let album_fallback = cache.get("app", &Some("Track 2".into()), &None, &album, false, || None);
         assert_eq!(album_fallback.map(|(_, b)| b), Some(vec![1, 2, 3]));
+    }
+
+    #[test]
+    fn a_stale_thumbnail_from_the_previous_track_is_not_cached_for_the_next_one() {
+        let mut cache = ArtCache::default();
+        let mut reads = 0;
+        let song_a_title = Some("Song A".to_owned());
+        let artist_a = Some("Artist A".to_owned());
+        let album_a = Some("Album A".to_owned());
+        let mut read_a = || {
+            reads += 1;
+            Some(vec![1, 2, 3])
+        };
+        assert!(cache.get("app", &song_a_title, &artist_a, &album_a, true, &mut read_a).is_none());
+        assert_eq!(
+            cache.get("app", &song_a_title, &artist_a, &album_a, true, &mut read_a).map(|(_, b)| b),
+            Some(vec![1, 2, 3])
+        );
+
+        let song_b_title = Some("Song B".to_owned());
+        let artist_b = Some("Artist B".to_owned());
+        let album_b = Some("Album B".to_owned());
+        // Title/album have changed but SMTC still exposes Song A's thumbnail.
+        let mut old_thumb = || {
+            reads += 1;
+            Some(vec![1, 2, 3])
+        };
+        assert!(cache.get("app", &song_b_title, &artist_b, &album_b, true, &mut old_thumb).is_none());
+        assert!(cache.get("app", &song_b_title, &artist_b, &album_b, true, &mut old_thumb).is_none());
+        assert!(cache.get("app", &song_b_title, &artist_b, &album_b, true, &mut old_thumb).is_none());
+
+        // The thumbnail catches up; only now is Song B's own cover cached.
+        let mut new_thumb = || Some(vec![4, 5, 6]);
+        assert_eq!(
+            cache.get("app", &song_b_title, &artist_b, &album_b, true, &mut new_thumb).map(|(_, b)| b),
+            Some(vec![4, 5, 6])
+        );
+        assert_eq!(
+            cache.get("app", &song_b_title, &artist_b, &album_b, true, &mut new_thumb).map(|(_, b)| b),
+            Some(vec![4, 5, 6])
+        );
+        // new_thumb deliberately doesn't bump `reads`: Song A's second look
+        // plus the two stale reads of Song B's old thumbnail are the 3 reads.
+        assert_eq!(reads, 3);
+    }
+
+    #[test]
+    fn the_same_album_cover_is_still_reused_and_read_once() {
+        let mut cache = ArtCache::default();
+        let artist = Some("Artist".to_owned());
+        let album = Some("One Album".to_owned());
+        let title_a = Some("Song A".to_owned());
+        let title_b = Some("Song B".to_owned());
+        let mut reads = 0;
+        let mut cover = || {
+            reads += 1;
+            Some(vec![7, 8, 9])
+        };
+        assert!(cache.get("app", &title_a, &artist, &album, true, &mut cover).is_none());
+        assert!(cache.get("app", &title_a, &artist, &album, true, &mut cover).is_some());
+        // New track on the same album: first look still waits, then the shared
+        // album cover is accepted instead of treated as stale.
+        assert!(cache.get("app", &title_b, &artist, &album, true, &mut cover).is_none());
+        assert_eq!(
+            cache.get("app", &title_b, &artist, &album, true, &mut cover).map(|(_, b)| b),
+            Some(vec![7, 8, 9])
+        );
+        assert_eq!(reads, 2);
     }
 
     #[test]
