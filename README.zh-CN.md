@@ -1,8 +1,26 @@
+> ## KiteThread / 鸢线互联 — 基于 NectarLink 的非官方修改版
+>
+> **Unofficial fork based on NectarLink — 不是 NectarLink 官方项目。**
+> KiteThread（中文名“鸢线互联”）是 [NectarLink](https://github.com/thtbee/nectarlink)
+> 的非官方修改版，与上游作者无从属或背书关系。上游基线为 NectarLink **v0.1.7**（`b2ec322`）。
+> 本 fork 的桌面改动明细见 [FORK-CHANGES.md](FORK-CHANGES.md)，非官方声明与来源见
+> [FORK-NOTICE.md](FORK-NOTICE.md)。
+>
+> - **本 fork 仓库：** <https://github.com/zcmwhh/KiteThread>
+> - **上游项目：** <https://github.com/thtbee/nectarlink>
+> - **许可证 / 商标：** 代码沿用上游许可证（应用 GPL-3.0-or-later，核心 MPL-2.0）；
+>   NectarLink 名称与 logo 归上游，KiteThread 名称与图标归本 fork，见 [TRADEMARKS.md](TRADEMARKS.md)。
+
+---
+
+> **以下为上游 NectarLink 的 README 原文，保留以注明来源。** 其中的徽章与下载链接指向上游
+> 官方发布，**不是本 fork 的发行版**；本 fork 的构建与下载请见上方链接。
+
 <div align="center">
 
 <img src="assets/brand/icon.svg" alt="" width="96" height="96">
 
-# NectarLink
+# KiteThread / 鸢线互联
 
 **你的 Android 手机和电脑，合为一体。**
 

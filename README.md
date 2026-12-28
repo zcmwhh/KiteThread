@@ -1,12 +1,36 @@
 <p align="center"><b>English</b> | <a href="README.zh-CN.md">简体中文</a></p>
 
+> ## KiteThread / 鸢线互联 — 基于 NectarLink 的非官方修改版
+>
+> **Unofficial fork based on NectarLink — not the official NectarLink project.**
+> KiteThread（中文名“鸢线互联”）是 [NectarLink](https://github.com/thtbee/nectarlink)
+> 的一个非官方修改版（unofficial fork），与上游作者无从属或背书关系。上游基线为
+> NectarLink **v0.1.7**（`b2ec322`）；本 fork 在其之上加入了任务栏手机挂件、快捷轮盘、
+> 轻量托盘、桌面时钟滚动歌词、照片弹窗等桌面端改动（明细见
+> [FORK-CHANGES.md](FORK-CHANGES.md)，来源与非官方声明见 [FORK-NOTICE.md](FORK-NOTICE.md)）。
+>
+> - **本 fork 仓库 / this fork:** <https://github.com/zcmwhh/KiteThread>
+> - **上游 / upstream:** <https://github.com/thtbee/nectarlink>
+> - **构建与发布 / build & release:** 见 [FORK-NOTICE.md](FORK-NOTICE.md)；Windows 安装包由
+>   `scripts/package.ps1` + `desktop/installer/nectarlink.nsi` 生成，Android 由
+>   `android/` Gradle 工程构建。请只从本 fork 的 releases 下载本 fork 的构建。
+> - **许可证 / 商标:** 代码沿用上游许可证（应用 GPL-3.0-or-later，核心 MPL-2.0）；
+>   NectarLink 名称与 logo 归上游，KiteThread 名称与图标归本 fork，见 [TRADEMARKS.md](TRADEMARKS.md)。
+
+---
+
+> **以下为上游 NectarLink 的 README 原文，保留以注明来源。** 其中的徽章与下载链接指向
+> 上游官方发布（upstream），**不是本 fork 的发行版**；本 fork 的构建与下载请见上方链接。
+> The content below is the upstream NectarLink README, kept for attribution; its badges and
+> download links point at the upstream project, not at this fork's releases.
+
 <div align="center">
 
 <img src="assets/brand/icon.svg" alt="" width="96" height="96">
 
-# NectarLink
+# KiteThread / 鸢线互联
 
-**Your Android phone and your PC, working as one.**
+**Your Android phone and your PC, working as one.** *(unofficial fork based on NectarLink)*
 
 **[nectarlink.org](https://nectarlink.org)**
 
