@@ -581,8 +581,13 @@ fn snapshot(
 /// sparse package's (`Nectarlink.Desktop_<publisher>!Nectarlink`) when the
 /// app runs with package identity.
 fn is_own_id(id: &str) -> bool {
-    id.eq_ignore_ascii_case(AUMID)
-        || id.get(..AUMID.len() + 1).is_some_and(|p| p.eq_ignore_ascii_case(&format!("{AUMID}_")))
+    let matches = |aumid: &str| {
+        id.eq_ignore_ascii_case(aumid)
+            || id.get(..aumid.len() + 1).is_some_and(|p| p.eq_ignore_ascii_case(&format!("{aumid}_")))
+    };
+    // The unpackaged app now uses KiteThread.Desktop; the sparse MSIX package
+    // still carries the legacy Nectarlink.Desktop identity for compatibility.
+    matches(AUMID) || matches("Nectarlink.Desktop")
 }
 
 fn player(
@@ -1449,7 +1454,8 @@ mod tests {
     }
 
     #[test]
-    fn nectarlinks_own_sessions_are_left_out() {
+    fn kitethreads_own_sessions_are_left_out() {
+        assert!(is_own_id("KiteThread.Desktop"));
         assert!(is_own_id("Nectarlink.Desktop"));
         assert!(is_own_id("Nectarlink.Desktop_x9vsc3j3gdrmg!Nectarlink"));
         assert!(!is_own_id("Spotify.exe"));

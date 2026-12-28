@@ -816,7 +816,7 @@ fn watch_network() {
 /// Phone notifications as Windows toasts, sent by "KiteThread" with the
 /// app's icon (written as a PNG, which Windows needs as a file).
 fn start_toasts() {
-    let icon = core_host::host().data_dir.join("cache").join("nectarlink.png");
+    let icon = core_host::host().data_dir.join("cache").join("kitethread.png");
     platform::toast::start(icon, notifications::on_toast);
 }
 

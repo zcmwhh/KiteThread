@@ -42,7 +42,9 @@ use windows::{
 };
 
 /// The app's AppUserModelID: toasts are grouped and attributed by it.
-pub const AUMID: &str = "Nectarlink.Desktop";
+/// A fresh id also makes Windows rebuild its notification-source icon/name
+/// instead of continuing to show the old Nectarlink entry and its cached icon.
+pub const AUMID: &str = "KiteThread.Desktop";
 
 /// What the user did with a toast.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -249,9 +251,9 @@ fn run(icon: &Path, queue: mpsc::Receiver<Command>, handler: Handler) {
         return;
     }
     // WIC needs COM, which is why this happens here and not on the UI thread.
-    if !icon.exists()
-        && let Err(e) = super::icon::write_png(icon, 256)
-    {
+    // Always redraw: a stale cache file left at the same path was what made
+    // Windows keep showing the previous brand's icon in toasts.
+    if let Err(e) = super::icon::write_png(icon, 256) {
         tracing::warn!(error = %e, "can't write the app icon");
     }
     if let Err(e) = register(icon) {
