@@ -507,7 +507,6 @@ internal sealed interface ScreenRoute {
     data class Desk(val pcId: String) : ScreenRoute
     data class Remote(val pcId: String) : ScreenRoute
     data class Chat(val deviceId: String) : ScreenRoute
-    data class Tablet(val pcId: String) : ScreenRoute
     data object Main : ScreenRoute
 }
 
@@ -635,7 +634,6 @@ private fun App(
     var recordPcId by rememberSaveable { mutableStateOf<String?>(null) }
     var webcamPcId by rememberSaveable { mutableStateOf<String?>(null) }
     var chatDeviceId by rememberSaveable { mutableStateOf<String?>(null) }
-    var tabletPcId by rememberSaveable { mutableStateOf<String?>(null) }
     fun clearSubScreens() {
         if (pairing) {
             core.resetPairing()
@@ -650,7 +648,6 @@ private fun App(
         recordPcId = null
         webcamPcId = null
         chatDeviceId = null
-        tabletPcId = null
     }
     // A PC asked to allow something here (perm.ask): go where it's allowed.
     val permissionAsked by app.nectarlink.android.notifications.PermissionAsks.open.collectAsStateWithLifecycle()
@@ -794,7 +791,6 @@ private fun App(
     val recordDevice = recordPcId?.let { state.device(it) }
     val webcamDevice = webcamPcId?.let { state.device(it) }
     val chatDevice = chatDeviceId?.let { state.device(it) }
-    val tabletDevice = tabletPcId?.let { state.device(it) }
     LaunchedEffect(remoteDevice?.id, deskRemotePagePcId) {
         onActiveRemoteChanged(remoteDevice?.id ?: deskRemotePagePcId)
     }
@@ -821,7 +817,6 @@ private fun App(
         yourReports != null -> ScreenRoute.YourReports(yourReports.orEmpty())
         reportOpen -> ScreenRoute.Report
         pairing || state.pairing != PairingState.Idle -> ScreenRoute.Pairing
-        tabletDevice != null -> ScreenRoute.Tablet(tabletDevice.id)
         else -> pcFeatureRoute(
             chat = chatDevice?.id,
             webcam = webcamDevice?.id,
@@ -1160,19 +1155,6 @@ private fun App(
                     )
                 }
             }
-            is ScreenRoute.Tablet -> {
-                val dev = state.device(route.pcId) ?: return@AnimatedContent
-                BackHandler { tabletPcId = null }
-                app.nectarlink.android.ui.tablet.TabletModeScreen(
-                    deviceId = dev.id,
-                    deviceName = dev.name,
-                    core = core,
-                    state = state,
-                    preferences = preferences,
-                    onBack = { tabletPcId = null },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
             ScreenRoute.Main -> Box(Modifier.fillMaxSize()) {
                 val isGlass = appearance.theme == "glass"
                 val glassBackdrop = app.nectarlink.android.ui.theme.rememberGlassBackdrop()
@@ -1365,7 +1347,6 @@ private fun App(
                                             remoteInitialMode = RemoteMode.Touchpad
                                             remotePcId = id
                                         },
-                                        onTablet = { id -> tabletPcId = id },
                                         onDeck = { id ->
                                             deckPcId = id
                                         },
