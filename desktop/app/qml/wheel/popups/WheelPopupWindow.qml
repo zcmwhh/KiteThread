@@ -313,6 +313,69 @@ Window {
                 anchors.right: parent.right
                 height: 58
 
+                // Long-press (~350 ms) on the empty header, then drag, moves the
+                // whole window. Declared first and at z:-1 so the badge, title
+                // and (crucially) the close button stay on top and win normal
+                // clicks. Short presses never start a drag. Only win.x / win.y
+                // change here — focus, closeOnFocusLoss and the close lifecycle
+                // are untouched, and a position change does not blur the window.
+                MouseArea {
+                    id: headerDragArea
+                    anchors.fill: parent
+                    z: -1
+                    acceptedButtons: Qt.LeftButton
+                    preventStealing: true
+                    hoverEnabled: true
+                    cursorShape: dragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+
+                    property bool dragging: false
+                    property point pressGlobal
+                    property real startWinX: 0
+                    property real startWinY: 0
+
+                    onPressed: (mouse) => {
+                        headerDragArea.dragging = false
+                        headerDragArea.pressGlobal = headerDragArea.mapToGlobal(mouse.x, mouse.y)
+                        headerDragArea.startWinX = win.x
+                        headerDragArea.startWinY = win.y
+                        headerLongPress.restart()
+                    }
+                    onPositionChanged: (mouse) => {
+                        if (!headerDragArea.dragging || !headerDragArea.pressed)
+                            return
+                        // mapToGlobal gives the absolute cursor position, so the
+                        // move stays stable even though the window moves under
+                        // the pointer (local mouse.x would feed back).
+                        const at = headerDragArea.mapToGlobal(mouse.x, mouse.y)
+                        win.x = Math.round(headerDragArea.startWinX + (at.x - headerDragArea.pressGlobal.x))
+                        win.y = Math.round(headerDragArea.startWinY + (at.y - headerDragArea.pressGlobal.y))
+                    }
+                    onReleased: {
+                        headerLongPress.stop()
+                        headerDragArea.dragging = false
+                    }
+                    onCanceled: {
+                        headerLongPress.stop()
+                        headerDragArea.dragging = false
+                    }
+
+                    Timer {
+                        id: headerLongPress
+                        interval: 350
+                        repeat: false
+                        onTriggered: {
+                            if (!headerDragArea.pressed)
+                                return
+                            // Re-anchor when the drag actually starts so any
+                            // movement during the hold does not make it jump.
+                            headerDragArea.startWinX = win.x
+                            headerDragArea.startWinY = win.y
+                            headerDragArea.pressGlobal = headerDragArea.mapToGlobal(headerDragArea.mouseX, headerDragArea.mouseY)
+                            headerDragArea.dragging = true
+                        }
+                    }
+                }
+
                 Rectangle {
                     id: moduleBadge
                     anchors.left: parent.left

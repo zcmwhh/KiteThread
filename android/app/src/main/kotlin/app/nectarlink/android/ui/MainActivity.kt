@@ -2,6 +2,7 @@
 package app.nectarlink.android.ui
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -57,6 +58,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -611,6 +613,17 @@ private fun App(
     var remoteInitialGamepad by rememberSaveable { mutableStateOf(false) }
     var deckPcId by rememberSaveable { mutableStateOf<String?>(null) }
     var deskPcId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Leaving the landscape Desk clock on purpose keeps it from popping back
+    // up until the device has been back in portrait once.
+    var landscapeDeskDismissed by rememberSaveable { mutableStateOf(false) }
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    LaunchedEffect(isLandscape) {
+        landscapeDeskDismissed = landscapeDeskDismissedAfter(landscapeDeskDismissed, isLandscape, false)
+    }
+    val closeDeskByUser: () -> Unit = {
+        landscapeDeskDismissed = landscapeDeskDismissedAfter(landscapeDeskDismissed, isLandscape, true)
+        deskPcId = null
+    }
     var deskRemotePagePcId by remember { mutableStateOf<String?>(null) }
     // What the Desk clock keeps while the Deck or the remote is over it; fresh each time it opens.
     val deskSession = rememberSaveable(deskPcId, saver = app.nectarlink.android.ui.desk.DeskSession.Saver) {
@@ -814,6 +827,22 @@ private fun App(
             remote = remoteDevice?.id,
             desk = deskDevice?.id,
         ) ?: ScreenRoute.Main
+    }
+    // Main + landscape opens the Desk clock automatically. The first online
+    // PC is the target (or the first PC when it is offline); a deliberate
+    // exit suppresses this for the rest of the landscape episode.
+    val autoDeskPcId = state.devices.firstOrNull { !it.isAndroid && it.online }?.id
+        ?: state.devices.firstOrNull { !it.isAndroid }?.id
+    LaunchedEffect(currentRoute, isLandscape, landscapeDeskDismissed, autoDeskPcId) {
+        if (shouldAutoEnterLandscapeDesk(
+                routeIsMain = currentRoute is ScreenRoute.Main,
+                isLandscape = isLandscape,
+                dismissedInLandscape = landscapeDeskDismissed,
+                targetPcExists = autoDeskPcId != null,
+            )
+        ) {
+            deskPcId = autoDeskPcId
+        }
     }
 
     val reducedMotion = LocalReducedMotion.current
@@ -1053,7 +1082,7 @@ private fun App(
             }
             is ScreenRoute.Desk -> {
                 val dev = state.device(route.pcId) ?: return@AnimatedContent
-                BackHandler { deskPcId = null }
+                BackHandler { closeDeskByUser() }
                 val sensitivity by preferences.touchpadSensitivity.collectAsStateWithLifecycle()
                 val screenResolution by preferences.screenResolution.collectAsStateWithLifecycle()
                 val screenFrameRate by preferences.screenFrameRate.collectAsStateWithLifecycle()
@@ -1077,7 +1106,7 @@ private fun App(
                     defaultScreenResolution = screenResolution,
                     defaultScreenFrameRate = screenFrameRate,
                     slideKeyTick = slideKeyTick,
-                    onBack = { deskPcId = null },
+                    onBack = closeDeskByUser,
                     // Full-screen Screen mirror and Gamepad open over Desk clock, so Back returns to it (#1356).
                     onOpenRemote = { mode ->
                         remoteInitialGamepad = false

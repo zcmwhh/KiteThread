@@ -21,6 +21,14 @@ Window {
     property bool editMode: false
     property var moduleOrder: ["phone", "notifications"]
     property bool _wasActive: false
+    // Open/close animation state (see the state machine below). `_closing` is
+    // true from the moment a close starts until the window is actually hidden,
+    // so the still-visible retract animation is treated as "open and closing".
+    // `_shown` drives the surface pop animation (true = fully popped in).
+    property bool _closing: false
+    property bool _shown: false
+    readonly property int _appearMs: 220
+    readonly property int _disappearMs: 170
     readonly property var allModuleIds: ["phone", "notifications", "quick"]
     readonly property var hiddenModules: {
         const out = []
@@ -101,6 +109,11 @@ Window {
     }
 
     function present() {
+        // Cancels any in-flight close or pending focus-loss hide before we
+        // re-show, so a quick reopen never fights the retract animation.
+        autoHideTimer.stop()
+        closeFinishTimer.stop()
+        win._closing = false
         win.loadModules()
         win.editMode = false
         win._wasActive = false
@@ -108,33 +121,64 @@ Window {
         win.show()
         win.raise()
         win.requestActivate()
+        if (Theme.reduceMotion)
+            win._shown = true
         Qt.callLater(() => {
             win.reposition()
             win.requestActivate()
             if (rootPad) rootPad.forceActiveFocus()
+            win._shown = true
         })
     }
 
-    function dismiss() {
-        win.editMode = false
+    // Animated close. Safe to call repeatedly; a no-op once a close is already
+    // running. The window stays visible while the surface retracts and is only
+    // hidden once the animation has finished.
+    function beginClose() {
+        if (win._closing)
+            return
+        win._closing = true
+        autoHideTimer.stop()
         win._wasActive = false
+        win.editMode = false
+        win._shown = false
+        if (Theme.reduceMotion)
+            win._finishHide()
+        else
+            closeFinishTimer.restart()
+    }
+
+    // Runs once the retract animation is done (or immediately on reduced motion).
+    function _finishHide() {
+        closeFinishTimer.stop()
+        win._shown = false
         win.visible = false
+        win._closing = false
+        win._wasActive = false
+    }
+
+    function dismiss() {
+        win.beginClose()
     }
 
     function toggle() {
+        // While the retract animation is running the window is still visible;
+        // treat it as "open and closing" so a second click can never re-open it.
+        if (win._closing)
+            return
         if (win.visible)
-            win.dismiss()
+            win.beginClose()
         else
             win.present()
     }
 
     function requestMain() {
-        win.dismiss()
+        win.beginClose()
         win.mainRequested()
     }
 
     function requestPage(page) {
-        win.dismiss()
+        win.beginClose()
         win.pageRequested(page)
     }
 
@@ -225,16 +269,41 @@ Window {
     }
 
     onActiveChanged: {
-        if (active)
-            win._wasActive = true
-        else if (win._wasActive && win.visible)
-            win.dismiss()
+        if (active) {
+            autoHideTimer.stop()
+            if (!win._closing)
+                win._wasActive = true
+        } else if (win._wasActive && win.visible && !win._closing) {
+            // A taskbar/tray click blurs the panel for an instant; wait a short
+            // grace so toggle() can retract it deliberately instead of the
+            // panel hiding and then re-presenting ("never closes" feel).
+            autoHideTimer.restart()
+        }
     }
     onVisibleChanged: {
         if (visible)
             win.reposition()
     }
     onEditModeChanged: if (visible) Qt.callLater(() => win.reposition())
+
+    // Focus-loss grace: after the panel blurs, give ~200 ms before auto-hiding.
+    // If the tray click lands in that window, toggle() begins the close itself
+    // (cancelling this timer); otherwise the panel still hides on its own.
+    Timer {
+        id: autoHideTimer
+        interval: 210
+        onTriggered: {
+            if (win.visible && !win._closing)
+                win.beginClose()
+        }
+    }
+
+    // Hides the window once the retract animation has played out.
+    Timer {
+        id: closeFinishTimer
+        interval: win._disappearMs
+        onTriggered: win._finishHide()
+    }
 
     Component.onCompleted: win.loadModules()
 
@@ -246,11 +315,41 @@ Window {
 
     Rectangle {
         id: surface
-        anchors.fill: parent
+        x: 0
+        y: win._shown ? 0 : 12
+        width: parent.width
+        height: parent.height
         radius: 16
         color: Theme.surfaceContainerHigh
         border.width: 1
         border.color: Theme.outlineVariant
+
+        // Pop-in / retract: fade + a small scale + a rise from the taskbar side.
+        // Reduced motion shows/hides instantly.
+        opacity: win._shown ? 1 : 0
+        scale: win._shown ? 1 : 0.95
+        transformOrigin: Item.Center
+        Behavior on opacity {
+            enabled: !Theme.reduceMotion
+            NumberAnimation {
+                duration: win._shown ? win._appearMs : win._disappearMs
+                easing.type: win._shown ? Easing.OutCubic : Easing.InCubic
+            }
+        }
+        Behavior on scale {
+            enabled: !Theme.reduceMotion
+            NumberAnimation {
+                duration: win._shown ? win._appearMs : win._disappearMs
+                easing.type: win._shown ? Easing.OutCubic : Easing.InCubic
+            }
+        }
+        Behavior on y {
+            enabled: !Theme.reduceMotion
+            NumberAnimation {
+                duration: win._shown ? win._appearMs : win._disappearMs
+                easing.type: win._shown ? Easing.OutCubic : Easing.InCubic
+            }
+        }
 
         Flickable {
             id: scroll
