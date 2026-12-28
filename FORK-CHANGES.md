@@ -108,7 +108,7 @@
 | 功能 | 状态 | 说明 / 限制 |
 |---|---|---|
 | 关闭上游自动更新（手动安装包升级） | 已实现 | `updater.rs` 的 `FORK_MANUAL_UPDATE=true`，`can_update()` 恒 false；安装器不再建更新任务 |
-| 本地签名 release APK | 已实现（仓库外密钥） | 本地 keystore 在仓库外（`D:\hbtools\signing`），**不提交仓库**；证书摘要等见发布记录 |
+| 本地签名 release APK | 已实现（仓库外密钥） | 本地 keystore 保存在仓库外的本地目录，**不提交仓库**；证书摘要等见发布记录 |
 
 ## 2. Android 端
 
