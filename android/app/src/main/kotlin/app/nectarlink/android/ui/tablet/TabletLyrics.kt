@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.nectarlink.android.ui.tablet
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -24,15 +29,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nectarlink.android.media.lyrics.LyricsDocument
 import app.nectarlink.android.media.lyrics.LyricsRepository
 import app.nectarlink.android.media.lyrics.lyricLineIndex
+import app.nectarlink.android.ui.theme.LocalReducedMotion
 
 /**
  * Loads the song's lyric through the shared repository (cached; no network when it already has
@@ -134,27 +143,64 @@ fun TabletLyricsCanvas(
             itemsIndexed(lines) { index, line ->
                 val currentIndex = if (current >= 0) current else 0
                 val distance = kotlin.math.abs(index - currentIndex)
-                val isCurrent = index == current
-                Text(
+                AnimatedLyricLine(
                     text = line.text,
-                    color = Color(0xFFF2F8FF).copy(
-                        alpha = when {
-                            isCurrent -> 1f
-                            distance == 1 -> 0.55f
-                            distance == 2 -> 0.32f
-                            else -> 0.16f
-                        },
-                    ),
-                    fontSize = if (isCurrent) 17.sp else 16.sp,
-                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                    lineHeight = if (isCurrent) 26.sp else 24.sp,
-                    textAlign = if (centered) TextAlign.Center else TextAlign.Start,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = if (isCurrent) 4.dp else 2.dp)
-                        .then(if (isCurrent) Modifier else Modifier.blur(1.2.dp)),
+                    isCurrent = index == current,
+                    distance = distance,
+                    centered = centered,
                 )
             }
         }
     }
+}
+
+/**
+ * One lyric line with PadTrack's transitions: the active line grows, brightens and glows while
+ * the others blur and dim, all animated over ~550 ms so a line change slides rather than snaps.
+ */
+@Composable
+private fun AnimatedLyricLine(
+    text: String,
+    isCurrent: Boolean,
+    distance: Int,
+    centered: Boolean,
+) {
+    val reducedMotion = LocalReducedMotion.current
+    val targetAlpha = when {
+        isCurrent -> 1f
+        distance == 1 -> 0.55f
+        distance == 2 -> 0.32f
+        else -> 0.16f
+    }
+    val alpha by animateFloatAsState(
+        targetValue = targetAlpha,
+        animationSpec = tween(if (reducedMotion) 0 else 550),
+        label = "lyric_alpha",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (isCurrent) 1.02f else 0.97f,
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.7f, stiffness = 400f),
+        label = "lyric_scale",
+    )
+    val blur by animateDpAsState(
+        targetValue = if (isCurrent) 0.dp else 1.2.dp,
+        animationSpec = tween(if (reducedMotion) 0 else 550),
+        label = "lyric_blur",
+    )
+    Text(
+        text = text,
+        color = Color(0xFFF2F8FF).copy(alpha = alpha),
+        fontSize = if (isCurrent) 17.sp else 16.sp,
+        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+        lineHeight = if (isCurrent) 26.sp else 24.sp,
+        textAlign = if (centered) TextAlign.Center else TextAlign.Start,
+        style = TextStyle(
+            shadow = if (isCurrent) Shadow(color = Color(0x66A0C8FF), blurRadius = 22f) else null,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = if (isCurrent) 4.dp else 2.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .blur(blur),
+    )
 }

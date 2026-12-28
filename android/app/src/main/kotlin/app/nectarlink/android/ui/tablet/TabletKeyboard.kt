@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.nectarlink.android.ui.tablet
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -20,16 +25,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.nectarlink.android.ui.theme.LocalReducedMotion
 
 /** A single key cap. [widthWeight] is its share of a row; it fills the row's height. */
 private val KEY_SHAPE = RoundedCornerShape(7.dp)
@@ -106,19 +116,31 @@ private fun TabletKeyButton(
     onPress: (TabletKey) -> Unit,
 ) {
     val latestOnPress by rememberUpdatedState(onPress)
+    val reducedMotion = LocalReducedMotion.current
     val active = when (key.kind) {
         TabletKeyKind.Modifier -> key.name in activeMods
         TabletKeyKind.Caps -> capsOn
         else -> false
     }
     val accent = MaterialTheme.colorScheme.primary
-    val background = when {
+    val backgroundTarget = when {
         key.kind == TabletKeyKind.Ghost -> Color.Transparent
         active -> accent.copy(alpha = 0.30f)
         key.kind == TabletKeyKind.Modifier || key.kind == TabletKeyKind.Caps || key.kind == TabletKeyKind.Fn ->
             Color.White.copy(alpha = 0.10f)
         else -> Color.White.copy(alpha = 0.16f)
     }
+    val background by animateColorAsState(
+        targetValue = backgroundTarget,
+        animationSpec = tween(if (reducedMotion) 0 else 160),
+        label = "key_bg",
+    )
+    var pressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) TabletMotion.KEY_PRESS_SCALE else 1f,
+        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.5f, stiffness = 900f),
+        label = "key_scale",
+    )
     val label = when (key.icon) {
         TabletKeyIcon.Backspace -> "⌫"
         TabletKeyIcon.Enter -> "⏎"
@@ -128,6 +150,7 @@ private fun TabletKeyButton(
     }
     Box(
         modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(KEY_SHAPE)
             .background(background)
             .then(
@@ -138,7 +161,14 @@ private fun TabletKeyButton(
                     Modifier
                 } else {
                     Modifier.pointerInput(key) {
-                        detectTapGestures(onTap = { latestOnPress(key) })
+                        detectTapGestures(
+                            onPress = {
+                                pressed = true
+                                tryAwaitRelease()
+                                pressed = false
+                            },
+                            onTap = { latestOnPress(key) },
+                        )
                     }
                 },
             ),

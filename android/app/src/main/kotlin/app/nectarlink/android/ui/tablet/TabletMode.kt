@@ -420,3 +420,65 @@ fun inertiaSteps(
     }
     return steps
 }
+
+/** How the top controls (HUD, media capsule, round buttons) are arranged for a given size. */
+enum class TabletTopLayout {
+    /** Narrow / portrait: HUD + buttons on one row, the media capsule on a second row. */
+    Stacked,
+
+    /** Wide / landscape: HUD left, capsule centred, buttons right, all on one row. */
+    SingleRow,
+}
+
+/**
+ * Picks the top-controls layout from the available size in dp. Anything narrower than 900dp, or
+ * taller than it is wide (portrait), stacks — so the HUD, capsule and buttons never overlap on a
+ * phone held either way. [TabletTopLayout.SingleRow] only when there is genuinely room.
+ */
+fun decideTopLayout(widthDp: Float, heightDp: Float): TabletTopLayout =
+    if (widthDp < 900f || heightDp > widthDp) TabletTopLayout.Stacked else TabletTopLayout.SingleRow
+
+/** The media capsule's resting and expanded widths for a layout and available width. */
+data class TabletCapsuleWidths(val collapsedDp: Float, val expandedDp: Float)
+
+fun tabletCapsuleWidths(maxWidthDp: Float, layout: TabletTopLayout): TabletCapsuleWidths =
+    if (layout == TabletTopLayout.SingleRow) {
+        TabletCapsuleWidths(
+            collapsedDp = minOf(maxWidthDp * 0.34f, 344f),
+            expandedDp = minOf(maxWidthDp * 0.40f, 400f),
+        )
+    } else {
+        TabletCapsuleWidths(
+            collapsedDp = minOf(maxWidthDp * 0.86f, 344f),
+            expandedDp = minOf(maxWidthDp * 0.92f, 400f),
+        )
+    }
+
+/** Whether the HUD has room for the peak figure (hidden on narrow phones to avoid overflow). */
+fun hudShowsPeak(maxWidthDp: Float, layout: TabletTopLayout): Boolean =
+    layout == TabletTopLayout.SingleRow && maxWidthDp >= 1000f
+
+/**
+ * PadTrack's motion values, kept in one place so the UI and the tests agree. All of them collapse
+ * to near-instant when the system asks for reduced motion.
+ */
+object TabletMotion {
+    /** Capsule expand/collapse width/radius/content, ms. */
+    const val CAPSULE_MS = 300
+
+    /** Drawer keyboard springing in from the bottom, ms (PadTrack: 0.56s). */
+    const val DRAWER_IN_MS = 560
+
+    /** Numeric keypad sliding in from the right, ms. */
+    const val NUMPAD_IN_MS = 280
+
+    /** Touchpad ↔ keyboard shape change fade+scale, ms. */
+    const val MODE_SWITCH_MS = 260
+
+    /** A key cap pressing in, as a scale. */
+    const val KEY_PRESS_SCALE = 0.955f
+
+    /** How long the lyrics take to glide to the next line, ms (PadTrack: 0.8s). */
+    const val LYRIC_SCROLL_MS = 800
+}
+

@@ -2,6 +2,7 @@
 package app.nectarlink.android.ui.tablet
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -124,6 +125,46 @@ class TabletLogicTest {
         assertEquals(TabletKeyAction.Key("backspace"), numpadAction("← Back"))
         // NumLock has no remote key; the caller shows a hint.
         assertNull(numpadAction("Num"))
+    }
+
+    @Test
+    fun topLayoutStacksPhonesAndSingleRowsWideScreens() {
+        // A phone portrait (1280x2772px ≈ 465x1008dp) must stack.
+        assertEquals(TabletTopLayout.Stacked, decideTopLayout(465f, 1008f))
+        // A phone landscape is wide but still narrow in dp terms → stack unless ≥900dp.
+        assertEquals(TabletTopLayout.Stacked, decideTopLayout(700f, 400f))
+        // A tablet landscape has room for one row.
+        assertEquals(TabletTopLayout.SingleRow, decideTopLayout(1100f, 700f))
+        // Taller than wide always stacks, even if wide in dp.
+        assertEquals(TabletTopLayout.Stacked, decideTopLayout(920f, 1000f))
+    }
+
+    @Test
+    fun capsuleWidthsStayWithinTheScreen() {
+        val portrait = tabletCapsuleWidths(400f, TabletTopLayout.Stacked)
+        assertTrue(portrait.collapsedDp <= 400f)
+        assertTrue(portrait.expandedDp <= 400f)
+        assertTrue(portrait.expandedDp >= portrait.collapsedDp)
+        val landscape = tabletCapsuleWidths(1200f, TabletTopLayout.SingleRow)
+        assertTrue(landscape.collapsedDp <= 344f)
+        assertTrue(landscape.expandedDp <= 400f)
+    }
+
+    @Test
+    fun hudHidesPeakWhenNarrow() {
+        assertFalse(hudShowsPeak(465f, TabletTopLayout.Stacked))
+        assertFalse(hudShowsPeak(950f, TabletTopLayout.SingleRow))
+        assertTrue(hudShowsPeak(1100f, TabletTopLayout.SingleRow))
+    }
+
+    @Test
+    fun motionValuesAreInThePadTrackRange() {
+        assertTrue(TabletMotion.CAPSULE_MS in 250..350)
+        assertTrue(TabletMotion.DRAWER_IN_MS in 500..650)
+        assertTrue(TabletMotion.NUMPAD_IN_MS in 250..320)
+        assertTrue(TabletMotion.MODE_SWITCH_MS in 200..300)
+        assertTrue(TabletMotion.KEY_PRESS_SCALE in 0.94f..0.97f)
+        assertEquals(800, TabletMotion.LYRIC_SCROLL_MS)
     }
 
     @Test

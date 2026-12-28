@@ -3,12 +3,29 @@ package app.nectarlink.android.ui.tablet
 
 import android.app.Activity
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,10 +58,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -53,17 +74,19 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.nectarlink.android.core.Core
 import app.nectarlink.android.core.CoreState
+import app.nectarlink.android.media.lyrics.LyricsDocument
 import app.nectarlink.android.ui.Preferences
 import app.nectarlink.android.ui.icons.NectarIcons
+import app.nectarlink.android.ui.theme.LocalReducedMotion
 import app.nectarlink.core.Link
 import kotlinx.coroutines.delay
 
 /**
- * The full-screen Tablet mode, laid out like PadTrack's tablet view: a transparent touchpad over
- * the blurred cover and scrolling lyrics, with the latency HUD top-left, the media capsule top
- * centre, four round buttons top-right (fullscreen / numeric keypad / keyboard / settings), and a
- * collapsible numeric keypad on the right. The four keyboard shapes open from the keyboard
- * button and carry PadTrack's own shape-switch bar.
+ * The full-screen Tablet mode, laid out like PadTrack's tablet view and adaptive down to a phone.
+ * Top controls live in a real Column (never absolute over each other): on narrow/portrait screens
+ * the HUD and the four round buttons share the first row and the media capsule drops to a second
+ * row; on wide/landscape screens they sit on one row with a centred capsule. Everything below the
+ * bar is the touchpad (or a keyboard shape) over the blurred cover and lyrics.
  */
 @Composable
 fun TabletModeScreen(
@@ -80,6 +103,7 @@ fun TabletModeScreen(
     val activity = context as? Activity
     val prefs = remember(context) { TabletPrefs(context) }
     val sensitivity by preferences.touchpadSensitivity.collectAsStateWithLifecycle()
+    val reducedMotion = LocalReducedMotion.current
 
     var modeName by rememberSaveable { mutableStateOf(prefs.lastKeyboardMode.name) }
     val mode = TabletMode.fromId(modeName)
@@ -197,151 +221,139 @@ fun TabletModeScreen(
         if (value > peakRtt) peakRtt = value
     }
 
-    Box(modifier.fillMaxSize().background(Color(0xFF0B0F14))) {
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+
+    BoxWithConstraints(modifier.fillMaxSize().background(Color(0xFF0B0F14))) {
+        val widthDp = maxWidth
+        val heightDp = maxHeight
+        val topLayout = decideTopLayout(widthDp.value, heightDp.value)
+        val capsuleWidths = tabletCapsuleWidths(widthDp.value, topLayout)
+
         TabletCoverBackground(now?.artwork, prefs.coverBackground)
 
-        // Left-side scrolling lyrics + credits, only in touchpad mode (keyboards cover them).
-        if (mode == TabletMode.Touchpad && prefs.lyricsOn && now != null && lyricDocument != null &&
-            lyricDocument.lines.isNotEmpty()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.52f)
-                    .padding(start = 26.dp, top = 60.dp, bottom = 92.dp),
-            ) {
-                TabletLyricCredits(lyricDocument.credits, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                TabletLyricsCanvas(
-                    document = lyricDocument,
-                    positionMs = now.positionMs,
-                    offsetSeconds = prefs.lyricOffsetSeconds,
-                    centered = prefs.lyricsCentered,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
-            }
-        }
-
-        // Main content.
-        if (mode == TabletMode.Touchpad) {
-            TabletTouchpad(
-                pcId = deviceId,
-                core = core,
-                sensitivity = sensitivity,
-                speed = prefs.speed,
-                naturalScroll = prefs.naturalScroll,
-                pointerAccel = prefs.pointerAccel,
-                holdDrag = prefs.holdDrag,
-                onStatus = onStatus,
-                onActivity = collapseMedia,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Column(Modifier.fillMaxSize().padding(top = 64.dp)) {
-                KeyboardModeBar(
-                    mode = mode,
-                    onMode = switchMode,
-                    onExit = { switchMode(TabletMode.Touchpad) },
-                )
-                Box(Modifier.fillMaxWidth().weight(1f)) {
-                    KeyboardArea(
-                        mode = mode,
-                        deviceId = deviceId,
-                        core = core,
-                        sensitivity = sensitivity,
-                        prefs = prefs,
-                        activeMods = activeMods,
-                        capsOn = capsOn,
-                        onKey = onKey,
-                        onStatus = onStatus,
-                        onActivity = collapseMedia,
-                    )
-                }
-            }
-        }
-
-        // Right-hand numeric keypad.
-        if (numpadOpen && mode == TabletMode.Touchpad) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .padding(top = 96.dp, bottom = 40.dp, end = 16.dp)
-                    .fillMaxWidth(0.30f)
-                    .widthIn(max = 330.dp),
-            ) {
-                TabletNumpad(onPress = onNumpad, modifier = Modifier.fillMaxSize())
-            }
-        }
-
-        // Latency HUD, top-left.
-        TabletHud(
-            online = online,
-            rttMs = rtt,
-            peakMs = peakRtt,
-            offsetSeconds = prefs.lyricOffsetSeconds,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(start = 16.dp, top = 8.dp),
-        )
-
-        // Media capsule, top-centre.
-        if (now != null) {
-            TabletMediaCapsule(
-                pcId = deviceId,
+        Column(Modifier.fillMaxSize()) {
+            TabletTopBars(
+                layout = topLayout,
+                maxWidth = widthDp,
+                deviceName = deviceName,
+                online = online,
+                rttMs = rtt,
+                peakMs = peakRtt,
+                offsetSeconds = prefs.lyricOffsetSeconds,
+                now = now,
+                mediaExpanded = mediaExpanded,
+                numpadOpen = numpadOpen,
+                immersive = immersive,
+                showSettings = showSettings,
+                capsuleCollapsedWidth = capsuleWidths.collapsedDp.dp,
+                capsuleExpandedWidth = capsuleWidths.expandedDp.dp,
                 core = core,
                 state = state,
-                expanded = mediaExpanded,
-                onToggleExpanded = { mediaExpanded = !mediaExpanded; pokeMedia() },
+                deviceId = deviceId,
                 onHint = { toast(it) },
-                onActivity = pokeMedia,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 8.dp)
-                    .width(if (mediaExpanded) 392.dp else 284.dp),
+                onMediaActivity = pokeMedia,
+                onToggleExpanded = { mediaExpanded = !mediaExpanded; pokeMedia() },
+                onFullscreen = { setImmersive(!immersive) },
+                onToggleNumpad = {
+                    if (mode != TabletMode.Touchpad) switchMode(TabletMode.Touchpad)
+                    numpadOpen = !numpadOpen
+                },
+                onToggleKeyboard = {
+                    if (mode == TabletMode.Touchpad) switchMode(prefs.lastKeyboardMode) else switchMode(TabletMode.Touchpad)
+                },
+                onSettings = { showSettings = true },
+                entered = entered,
+                reducedMotion = reducedMotion,
             )
-        }
 
-        // Four round buttons, top-right.
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .statusBarsPadding()
-                .padding(end = 16.dp, top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RoundButton(
-                icon = if (immersive) NectarIcons.FullscreenExit else NectarIcons.Fullscreen,
-                label = "全屏",
-                active = immersive,
-            ) { setImmersive(!immersive) }
-            RoundButton(
-                icon = NectarIcons.Apps,
-                label = "数字键盘",
-                active = numpadOpen,
-            ) {
-                if (mode != TabletMode.Touchpad) switchMode(TabletMode.Touchpad)
-                numpadOpen = !numpadOpen
-            }
-            RoundButton(
-                icon = NectarIcons.Keyboard,
-                label = "键盘",
-                active = mode != TabletMode.Touchpad,
-            ) {
-                if (mode == TabletMode.Touchpad) {
-                    switchMode(prefs.lastKeyboardMode)
-                } else {
-                    switchMode(TabletMode.Touchpad)
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                LyricsOverlay(
+                    visible = mode == TabletMode.Touchpad && prefs.lyricsOn && lyricDocument != null &&
+                        lyricDocument.lines.isNotEmpty() && now != null,
+                    reducedMotion = reducedMotion,
+                    document = lyricDocument,
+                    positionMs = now?.positionMs ?: 0L,
+                    offsetSeconds = prefs.lyricOffsetSeconds,
+                    centered = prefs.lyricsCentered,
+                )
+
+                AnimatedContent(
+                    targetState = mode,
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            val drawerSpring = spring<IntOffset>(dampingRatio = 0.72f, stiffness = 300f)
+                            when {
+                                targetState == TabletMode.Drawer -> (
+                                    slideInVertically(drawerSpring) { it } + fadeIn(tween(300))
+                                    ) togetherWith fadeOut(tween(180))
+                                initialState == TabletMode.Drawer -> fadeIn(tween(200)) togetherWith (
+                                    slideOutVertically(drawerSpring) { it } + fadeOut(tween(220))
+                                    )
+                                else -> (
+                                    fadeIn(tween(TabletMotion.MODE_SWITCH_MS)) +
+                                        scaleIn(initialScale = 1.03f, animationSpec = tween(TabletMotion.MODE_SWITCH_MS))
+                                    ) togetherWith (
+                                    fadeOut(tween(160)) +
+                                        scaleOut(targetScale = 0.99f, animationSpec = tween(160))
+                                    )
+                            }
+                        }
+                    },
+                    label = "tablet_mode",
+                ) { shown ->
+                    if (shown == TabletMode.Touchpad) {
+                        TabletTouchpad(
+                            pcId = deviceId,
+                            core = core,
+                            sensitivity = sensitivity,
+                            speed = prefs.speed,
+                            naturalScroll = prefs.naturalScroll,
+                            pointerAccel = prefs.pointerAccel,
+                            holdDrag = prefs.holdDrag,
+                            onStatus = onStatus,
+                            onActivity = collapseMedia,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Column(Modifier.fillMaxSize()) {
+                            KeyboardModeBar(
+                                mode = shown,
+                                onMode = switchMode,
+                                onExit = { switchMode(TabletMode.Touchpad) },
+                            )
+                            Box(Modifier.fillMaxWidth().weight(1f)) {
+                                KeyboardArea(
+                                    mode = shown,
+                                    deviceId = deviceId,
+                                    core = core,
+                                    sensitivity = sensitivity,
+                                    prefs = prefs,
+                                    activeMods = activeMods,
+                                    capsOn = capsOn,
+                                    onKey = onKey,
+                                    onStatus = onStatus,
+                                    onActivity = collapseMedia,
+                                )
+                            }
+                        }
+                    }
                 }
+
+                NumpadOverlay(
+                    visible = numpadOpen && mode == TabletMode.Touchpad,
+                    reducedMotion = reducedMotion,
+                    onPress = onNumpad,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(top = 8.dp, bottom = 12.dp, end = 12.dp)
+                        .fillMaxWidth(0.42f)
+                        .widthIn(min = 220.dp, max = 330.dp),
+                )
             }
-            RoundButton(
-                icon = NectarIcons.Tune,
-                label = "设置",
-                active = showSettings,
-            ) { showSettings = true }
         }
 
         if (showSettings) {
@@ -365,6 +377,257 @@ fun TabletModeScreen(
                 )
             }
         }
+    }
+}
+
+/** The top controls, laid out for the available width so nothing overlaps on a phone. */
+@Composable
+private fun TabletTopBars(
+    layout: TabletTopLayout,
+    maxWidth: androidx.compose.ui.unit.Dp,
+    deviceName: String,
+    online: Boolean,
+    rttMs: Int?,
+    peakMs: Int,
+    offsetSeconds: Float,
+    now: TabletNowPlaying?,
+    mediaExpanded: Boolean,
+    numpadOpen: Boolean,
+    immersive: Boolean,
+    showSettings: Boolean,
+    capsuleCollapsedWidth: androidx.compose.ui.unit.Dp,
+    capsuleExpandedWidth: androidx.compose.ui.unit.Dp,
+    core: Core,
+    state: CoreState,
+    deviceId: String,
+    onHint: (String) -> Unit,
+    onMediaActivity: () -> Unit,
+    onToggleExpanded: () -> Unit,
+    onFullscreen: () -> Unit,
+    onToggleNumpad: () -> Unit,
+    onToggleKeyboard: () -> Unit,
+    onSettings: () -> Unit,
+    entered: Boolean,
+    reducedMotion: Boolean,
+) {
+    // Keep the last capsule around so it can fade out when playback stops.
+    var lastNow by remember { mutableStateOf(now) }
+    LaunchedEffect(now) { if (now != null) lastNow = now }
+    val displayNow = now ?: lastNow
+
+    val enter = if (reducedMotion) {
+        EnterTransition.None
+    } else {
+        fadeIn(tween(300)) + scaleIn(initialScale = 0.98f, animationSpec = tween(300))
+    }
+    AnimatedVisibility(visible = entered, enter = enter, exit = ExitTransition.None) {
+        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            val showPeak = hudShowsPeak(maxWidth.value, layout)
+            if (layout == TabletTopLayout.SingleRow) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TabletHud(
+                        online = online,
+                        rttMs = rttMs,
+                        peakMs = peakMs,
+                        offsetSeconds = offsetSeconds,
+                        showPeak = showPeak,
+                        modifier = Modifier.widthIn(max = maxWidth * 0.30f),
+                    )
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        MediaSlot(
+                            now = now,
+                            displayNow = displayNow,
+                            mediaExpanded = mediaExpanded,
+                            collapsedWidth = capsuleCollapsedWidth,
+                            expandedWidth = capsuleExpandedWidth,
+                            pcId = deviceId,
+                            core = core,
+                            state = state,
+                            onToggleExpanded = onToggleExpanded,
+                            onHint = onHint,
+                            onActivity = onMediaActivity,
+                            reducedMotion = reducedMotion,
+                        )
+                    }
+                    RoundButtons(
+                        immersive = immersive,
+                        numpadOpen = numpadOpen,
+                        keyboardActive = false,
+                        settingsActive = showSettings,
+                        onFullscreen = onFullscreen,
+                        onToggleNumpad = onToggleNumpad,
+                        onToggleKeyboard = onToggleKeyboard,
+                        onSettings = onSettings,
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TabletHud(
+                        online = online,
+                        rttMs = rttMs,
+                        peakMs = peakMs,
+                        offsetSeconds = offsetSeconds,
+                        showPeak = showPeak,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    RoundButtons(
+                        immersive = immersive,
+                        numpadOpen = numpadOpen,
+                        keyboardActive = false,
+                        settingsActive = showSettings,
+                        onFullscreen = onFullscreen,
+                        onToggleNumpad = onToggleNumpad,
+                        onToggleKeyboard = onToggleKeyboard,
+                        onSettings = onSettings,
+                    )
+                }
+                if (now != null || displayNow != null) {
+                    Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
+                        MediaSlot(
+                            now = now,
+                            displayNow = displayNow,
+                            mediaExpanded = mediaExpanded,
+                            collapsedWidth = capsuleCollapsedWidth,
+                            expandedWidth = capsuleExpandedWidth,
+                            pcId = deviceId,
+                            core = core,
+                            state = state,
+                            onToggleExpanded = onToggleExpanded,
+                            onHint = onHint,
+                            onActivity = onMediaActivity,
+                            reducedMotion = reducedMotion,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaSlot(
+    now: TabletNowPlaying?,
+    displayNow: TabletNowPlaying?,
+    mediaExpanded: Boolean,
+    collapsedWidth: androidx.compose.ui.unit.Dp,
+    expandedWidth: androidx.compose.ui.unit.Dp,
+    pcId: String,
+    core: Core,
+    state: CoreState,
+    onToggleExpanded: () -> Unit,
+    onHint: (String) -> Unit,
+    onActivity: () -> Unit,
+    reducedMotion: Boolean,
+) {
+    val visible = now != null && displayNow != null
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(240)) + scaleIn(initialScale = 0.9f, animationSpec = tween(260)),
+        exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(200)) + scaleOut(targetScale = 0.9f, animationSpec = tween(200)),
+    ) {
+        displayNow?.let { data ->
+            TabletMediaCapsule(
+                now = data,
+                pcId = pcId,
+                core = core,
+                state = state,
+                expanded = mediaExpanded,
+                collapsedWidth = collapsedWidth,
+                expandedWidth = expandedWidth,
+                onToggleExpanded = onToggleExpanded,
+                onHint = onHint,
+                onActivity = onActivity,
+            )
+        }
+    }
+}
+
+/** Lyrics + credits under the top bar; a separate composable so AnimatedVisibility resolves to
+ * the top-level overload (outside any Column/Row scope). */
+@Composable
+private fun LyricsOverlay(
+    visible: Boolean,
+    reducedMotion: Boolean,
+    document: LyricsDocument?,
+    positionMs: Long,
+    offsetSeconds: Float,
+    centered: Boolean,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(400)),
+        exit = if (reducedMotion) ExitTransition.None else fadeOut(tween(220)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .fillMaxWidth(0.52f)
+                .padding(start = 22.dp, top = 8.dp, bottom = 40.dp),
+        ) {
+            TabletLyricCredits(document?.credits.orEmpty(), Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            TabletLyricsCanvas(
+                document = document,
+                positionMs = positionMs,
+                offsetSeconds = offsetSeconds,
+                centered = centered,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** The numeric keypad sliding in from the right. Separate composable for the same reason. */
+@Composable
+private fun NumpadOverlay(
+    visible: Boolean,
+    reducedMotion: Boolean,
+    onPress: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (reducedMotion) {
+            EnterTransition.None
+        } else {
+            slideInHorizontally(animationSpec = tween(TabletMotion.NUMPAD_IN_MS)) { it } +
+                fadeIn(tween(TabletMotion.NUMPAD_IN_MS))
+        },
+        exit = if (reducedMotion) {
+            ExitTransition.None
+        } else {
+            slideOutHorizontally(animationSpec = tween(200)) { it } + fadeOut(tween(200))
+        },
+        modifier = modifier,
+    ) {
+        TabletNumpad(onPress = onPress, modifier = Modifier.fillMaxSize())
+    }
+}
+
+@Composable
+private fun RoundButtons(
+    immersive: Boolean,
+    numpadOpen: Boolean,
+    keyboardActive: Boolean,
+    settingsActive: Boolean,
+    onFullscreen: () -> Unit,
+    onToggleNumpad: () -> Unit,
+    onToggleKeyboard: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        RoundButton(if (immersive) NectarIcons.FullscreenExit else NectarIcons.Fullscreen, "全屏", immersive, onFullscreen)
+        RoundButton(NectarIcons.Apps, "数字键盘", numpadOpen, onToggleNumpad)
+        RoundButton(NectarIcons.Keyboard, "键盘", keyboardActive, onToggleKeyboard)
+        RoundButton(NectarIcons.Tune, "设置", settingsActive, onSettings)
     }
 }
 
@@ -403,16 +666,27 @@ private fun KeyboardModeBar(
 
 @Composable
 private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val reducedMotion = LocalReducedMotion.current
+    val bg by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) Color.White.copy(alpha = 0.22f) else Color.Transparent,
+        animationSpec = tween(if (reducedMotion) 0 else 180),
+        label = "chip_bg",
+    )
+    val contentColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.6f),
+        animationSpec = tween(if (reducedMotion) 0 else 180),
+        label = "chip_fg",
+    )
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+            .background(bg)
             .clickable { onClick() }
             .padding(horizontal = 8.dp, vertical = 5.dp),
     ) {
         Text(
             text = label,
-            color = if (selected) Color.White else Color.White.copy(alpha = 0.6f),
+            color = contentColor,
             fontSize = 11.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         )
@@ -550,13 +824,14 @@ private fun KeyboardSurface(
     )
 }
 
-/** The latency HUD top-left: green/red dot, latency · peak, and the lyric-offset badge. */
+/** The latency HUD: green/red dot, latency (and peak when there is room), and the offset badge. */
 @Composable
 private fun TabletHud(
     online: Boolean,
     rttMs: Int?,
     peakMs: Int,
     offsetSeconds: Float,
+    showPeak: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(999.dp)
@@ -565,9 +840,9 @@ private fun TabletHud(
             .clip(shape)
             .background(Color(0xFF161E28).copy(alpha = 0.72f))
             .border(1.dp, Color(0xFF7896B4).copy(alpha = 0.18f), shape)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Box(
             modifier = Modifier
@@ -577,10 +852,18 @@ private fun TabletHud(
         )
         val latency = when {
             !online -> "离线"
-            rttMs != null -> "$rttMs ms · 峰值 ${if (peakMs >= 1) peakMs else "—"}"
-            else -> "— ms · 峰值 —"
+            rttMs == null -> "— ms"
+            showPeak -> "$rttMs ms · 峰值 ${if (peakMs >= 1) peakMs else "—"}"
+            else -> "$rttMs ms"
         }
-        Text(text = latency, color = Color(0xFF9FB0C2), fontSize = 13.sp, maxLines = 1)
+        Text(
+            text = latency,
+            color = Color(0xFF9FB0C2),
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
         if (offsetSeconds != 0f) {
             val n = (offsetSeconds * 10f).toInt() / 10f
             val text = when {
@@ -595,13 +878,13 @@ private fun TabletHud(
                     .border(1.dp, Color(0x61FFB044), RoundedCornerShape(999.dp))
                     .padding(horizontal = 8.dp, vertical = 1.dp),
             ) {
-                Text(text = text, color = Color(0xFFFFB044), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(text = text, color = Color(0xFFFFB044), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
     }
 }
 
-/** A PadTrack-style round glass button. */
+/** A PadTrack-style round glass button with a press-in animation. */
 @Composable
 private fun RoundButton(
     icon: Int,
@@ -609,17 +892,43 @@ private fun RoundButton(
     active: Boolean,
     onClick: () -> Unit,
 ) {
+    val reducedMotion = LocalReducedMotion.current
+    var pressed by remember { mutableStateOf(false) }
+    val scale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) 0.9f else 1f,
+        animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.5f, stiffness = 900f),
+        label = "round_press",
+    )
+    val borderColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (active) Color(0xA63ECF8E) else Color(0x1FFFFFFF),
+        animationSpec = tween(if (reducedMotion) 0 else 180),
+        label = "round_border",
+    )
+    val tint by androidx.compose.animation.animateColorAsState(
+        targetValue = if (active) Color(0xFF3ECF8E) else Color(0xFFE2ECF6),
+        animationSpec = tween(if (reducedMotion) 0 else 180),
+        label = "round_tint",
+    )
     Surface(
         shape = CircleShape,
         color = Color(0x1AFFFFFF),
-        border = BorderStroke(1.dp, if (active) Color(0xA63ECF8E) else Color(0x1FFFFFFF)),
-        modifier = Modifier.size(46.dp).clip(CircleShape).clickable { onClick() },
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .size(44.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(CircleShape)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = { pressed = true; tryAwaitRelease(); pressed = false },
+                    onTap = { onClick() },
+                )
+            },
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 painter = painterResource(icon),
                 contentDescription = label,
-                tint = if (active) Color(0xFF3ECF8E) else Color(0xFFE2ECF6),
+                tint = tint,
                 modifier = Modifier.size(22.dp),
             )
         }

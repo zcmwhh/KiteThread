@@ -1,11 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.nectarlink.android.ui.tablet
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,11 +50,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.nectarlink.android.core.Core
 import app.nectarlink.android.core.CoreState
+import app.nectarlink.android.ui.theme.LocalReducedMotion
 import app.nectarlink.core.MediaAction
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -103,133 +115,184 @@ fun rememberTabletNowPlaying(core: Core, pcId: String): TabletNowPlaying? {
 }
 
 /**
- * PadTrack's "灵动岛" media capsule: a compact cover + title + wave + play/pause bar that expands
- * to cover/artist/progress, a transport row and a volume row. It is only drawn while something
- * plays. [expanded] and [onToggleExpanded] are owned by the caller so it can auto-collapse.
+ * PadTrack's "灵动岛" media capsule. Its width and corner radius animate between the compact and
+ * expanded states (spring/tween, ~300 ms) and the two contents cross-fade, so the size change is a
+ * real animation, not a hard swap. The caller owns [expanded], the target widths and visibility.
  */
 @Composable
 fun TabletMediaCapsule(
+    now: TabletNowPlaying,
     pcId: String,
     core: Core,
     state: CoreState,
     expanded: Boolean,
+    collapsedWidth: Dp,
+    expandedWidth: Dp,
     onToggleExpanded: () -> Unit,
     onHint: (String) -> Unit,
     onActivity: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val now = rememberTabletNowPlaying(core, pcId) ?: return
+    val reducedMotion = LocalReducedMotion.current
     val deck = state.device(pcId)?.deckState
     val volume = deck?.volume?.toInt() ?: 0
     val muted = deck?.muted ?: false
 
-    val glass = Color(0xFF14161B).copy(alpha = 0.86f)
-    val shape = RoundedCornerShape(if (expanded) 22.dp else 23.dp)
+    val targetWidth = if (expanded) expandedWidth else collapsedWidth
+    val width by animateDpAsState(
+        targetValue = targetWidth,
+        animationSpec = tween(if (reducedMotion) 0 else TabletMotion.CAPSULE_MS),
+        label = "capsule_width",
+    )
+    val radius by animateDpAsState(
+        targetValue = if (expanded) 30.dp else 23.dp,
+        animationSpec = tween(if (reducedMotion) 0 else TabletMotion.CAPSULE_MS),
+        label = "capsule_radius",
+    )
 
     Surface(
-        modifier = modifier,
-        shape = shape,
-        color = glass,
+        modifier = modifier
+            .width(width)
+            .animateContentSize(animationSpec = tween(if (reducedMotion) 0 else TabletMotion.CAPSULE_MS)),
+        shape = RoundedCornerShape(radius),
+        color = Color(0xFF14161B).copy(alpha = 0.9f),
         tonalElevation = 0.dp,
     ) {
-        if (!expanded) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onActivity(); onToggleExpanded() }
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Cover(now.artwork, 30.dp)
-                Text(
-                    text = now.title,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                MusicWave(now.playing)
-                PlayPauseButton(
-                    playing = now.playing,
-                    onClick = {
-                        onActivity()
-                        core.pcMedia.command(pcId, now.playerId, if (now.playing) MediaAction.PAUSE else MediaAction.PLAY)
-                    },
-                )
-            }
-        } else {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Cover(now.artwork, 58.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = now.title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (now.artist.isNotBlank()) {
-                            Text(
-                                text = now.artist,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.65f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        ProgressBar(now, canSeek = now.canSeek, onHint = onHint) { ms ->
-                            core.pcMedia.seek(pcId, now.playerId, ms)
-                            onActivity()
-                        }
-                    }
+        AnimatedContent(
+            targetState = expanded,
+            transitionSpec = {
+                if (reducedMotion) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    (fadeIn(tween(300)) + scaleIn(initialScale = 0.94f, animationSpec = tween(300))) togetherWith
+                        (fadeOut(tween(160)) + scaleOut(targetScale = 0.96f, animationSpec = tween(160)))
                 }
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    TransportButton("⏮", enabled = now.canPrevious) {
-                        onActivity(); core.pcMedia.command(pcId, now.playerId, MediaAction.PREVIOUS)
-                    }
-                    Spacer(Modifier.width(18.dp))
-                    PlayPauseButton(now.playing, large = true) {
-                        onActivity()
-                        core.pcMedia.command(pcId, now.playerId, if (now.playing) MediaAction.PAUSE else MediaAction.PLAY)
-                    }
-                    Spacer(Modifier.width(18.dp))
-                    TransportButton("⏭", enabled = now.canNext) {
-                        onActivity(); core.pcMedia.command(pcId, now.playerId, MediaAction.NEXT)
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    TransportButton("☰", enabled = true) { onHint("歌单浏览将在后续阶段加入") }
-                }
-                Spacer(Modifier.height(4.dp))
-                VolumeRow(
-                    volume = volume,
-                    muted = muted,
-                    onVolume = { v -> onActivity(); core.setPcAudio(pcId, v, null) },
-                    onToggleMute = { onActivity(); core.setPcAudio(pcId, null, !muted) },
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "点空白处收起",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.35f),
-                    fontSize = 9.sp,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                )
+            },
+            label = "capsule_content",
+        ) { exp ->
+            if (exp) {
+                ExpandedBody(now, pcId, core, volume, muted, onHint, onActivity)
+            } else {
+                CollapsedBody(now, pcId, core, onActivity, onToggleExpanded)
             }
         }
     }
 }
 
 @Composable
-private fun Cover(bitmap: android.graphics.Bitmap?, size: androidx.compose.ui.unit.Dp) {
+private fun CollapsedBody(
+    now: TabletNowPlaying,
+    pcId: String,
+    core: Core,
+    onActivity: () -> Unit,
+    onToggleExpanded: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onActivity(); onToggleExpanded() }
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Cover(now.artwork, 30.dp)
+        Text(
+            text = now.title,
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        MusicWave(now.playing)
+        PlayPauseButton(
+            playing = now.playing,
+            onClick = {
+                onActivity()
+                core.pcMedia.command(pcId, now.playerId, if (now.playing) MediaAction.PAUSE else MediaAction.PLAY)
+            },
+        )
+    }
+}
+
+@Composable
+private fun ExpandedBody(
+    now: TabletNowPlaying,
+    pcId: String,
+    core: Core,
+    volume: Int,
+    muted: Boolean,
+    onHint: (String) -> Unit,
+    onActivity: () -> Unit,
+) {
+    Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Cover(now.artwork, 52.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = now.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (now.artist.isNotBlank()) {
+                    Text(
+                        text = now.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.65f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                ProgressBar(now, canSeek = now.canSeek, onHint = onHint) { ms ->
+                    core.pcMedia.seek(pcId, now.playerId, ms)
+                    onActivity()
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            TransportButton("⏮", enabled = now.canPrevious) {
+                onActivity(); core.pcMedia.command(pcId, now.playerId, MediaAction.PREVIOUS)
+            }
+            Spacer(Modifier.width(16.dp))
+            PlayPauseButton(now.playing, large = true) {
+                onActivity()
+                core.pcMedia.command(pcId, now.playerId, if (now.playing) MediaAction.PAUSE else MediaAction.PLAY)
+            }
+            Spacer(Modifier.width(16.dp))
+            TransportButton("⏭", enabled = now.canNext) {
+                onActivity(); core.pcMedia.command(pcId, now.playerId, MediaAction.NEXT)
+            }
+            Spacer(Modifier.width(8.dp))
+            TransportButton("☰", enabled = true) { onHint("歌单浏览将在后续阶段加入") }
+        }
+        Spacer(Modifier.height(4.dp))
+        VolumeRow(
+            volume = volume,
+            muted = muted,
+            onVolume = { v -> onActivity(); core.setPcAudio(pcId, v, null) },
+            onToggleMute = { onActivity(); core.setPcAudio(pcId, null, !muted) },
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = "点空白处收起",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White.copy(alpha = 0.35f),
+            fontSize = 9.sp,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
+    }
+}
+
+@Composable
+private fun Cover(bitmap: android.graphics.Bitmap?, size: Dp) {
     Box(
         modifier = Modifier
             .size(size)
@@ -334,16 +397,8 @@ private fun ProgressBar(
             modifier = Modifier.fillMaxWidth().height(24.dp),
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(
-                tabletFormatTime(position),
-                color = Color.White.copy(alpha = 0.55f),
-                fontSize = 10.sp,
-            )
-            Text(
-                tabletFormatTime(duration),
-                color = Color.White.copy(alpha = 0.55f),
-                fontSize = 10.sp,
-            )
+            Text(tabletFormatTime(position), color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp)
+            Text(tabletFormatTime(duration), color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp)
         }
     }
 }
@@ -369,10 +424,7 @@ private fun VolumeRow(
                 .clickable { onToggleMute() },
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = if (muted) "🔇" else "🔊",
-                fontSize = 13.sp,
-            )
+            Text(text = if (muted) "🔇" else "🔊", fontSize = 13.sp)
         }
         Slider(
             value = shown.coerceIn(0f, 100f),
