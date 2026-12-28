@@ -41,7 +41,7 @@
 | 手机面板（`PhonePanelWindow.qml`）弹入/收回动画 | 已实现 | 弹入 220ms OutCubic、收回 170ms InCubic；失焦延迟 210ms 再 dismiss，避免与 toggle 抢焦点 |
 | 面板模块与页面跳转 | 已实现 | 通知/消息/通话/应用/照片等模块 |
 | 面板/弹窗位置记忆 | 已实现 | 按 moduleId 存 `wheelSettings.popupPositions`，重开恢复；拖动 clamp 到当前屏可用区域 |
-| 无根弹窗长按拖动 | 已实现 | header 350ms 长按拖拽；短按不拖、关闭按钮优先 |
+| 无根弹窗标题栏拖动 | 已实现 | 在 header 空白处按下即可拖动（普通桌面窗口行为，无需长按）；纯点击不保存位置、关闭按钮优先、拖动 clamp 且按模块记忆 |
 
 ### 1.3 轻量托盘 / 轻量模式
 

@@ -39,9 +39,9 @@ import app.nectarlink
 // Sizes: popupWidth / popupHeight are the visible panel; shadowMargin is
 // extra transparent room around it for the drop shadow.
 //
-// Dragging: long-press (~350 ms) the header then drag moves the window; it is
-// clamped to the screen's available work area and the position is remembered
-// per module in wheel-settings.json (under "popupPositions"), so reopening a
+// Dragging: press and drag the header immediately, like a normal desktop
+// window; it is clamped to the screen's available work area and the position
+// is remembered per module in wheel-settings.json (under "popupPositions"), so reopening a
 // module restores where it was left.
 // ---------------------------------------------------------------------------
 Window {
@@ -73,7 +73,7 @@ Window {
     property bool _opening: true
     property bool _everActive: false
     property int _activationTries: 0
-    // True while the header long-press drag is moving the window; focus-loss
+// True while the header drag is active; focus-loss
     // close is suppressed during that time so it can't dismiss mid-drag.
     property bool _dragging: false
 
@@ -423,11 +423,12 @@ Window {
                 anchors.right: parent.right
                 height: 58
 
-                // Long-press (~350 ms) on the empty header, then drag, moves the
-                // whole window, clamped to the screen's work area. Declared
+                // Pressing the empty header starts moving the whole window
+                // immediately, like a normal desktop window, clamped to the
+                // screen's work area. Declared
                 // first and at z:-1 so the badge, title and (crucially) the
-                // close button stay on top and win normal clicks. Short presses
-                // never start a drag. Only win.x / win.y change here — focus,
+                // close button stay on top and win normal clicks. A plain click
+                // with no movement saves nothing. Only win.x / win.y change here — focus,
                 // closeOnFocusLoss and the close lifecycle are untouched, and a
                 // position change does not blur the window.
                 MouseArea {
@@ -440,17 +441,18 @@ Window {
                     cursorShape: dragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor
 
                     property bool dragging: false
+                    property bool moved: false
                     property point pressGlobal
                     property real startWinX: 0
                     property real startWinY: 0
 
                     onPressed: (mouse) => {
-                        headerDragArea.dragging = false
-                        win._dragging = false
+                        headerDragArea.dragging = true
+                        headerDragArea.moved = false
+                        win._dragging = true
                         headerDragArea.pressGlobal = headerDragArea.mapToGlobal(mouse.x, mouse.y)
                         headerDragArea.startWinX = win.x
                         headerDragArea.startWinY = win.y
-                        headerLongPress.restart()
                     }
                     onPositionChanged: (mouse) => {
                         if (!headerDragArea.dragging || !headerDragArea.pressed)
@@ -467,41 +469,29 @@ Window {
                             headerDragArea.startWinX + (at.x - headerDragArea.pressGlobal.x),
                             headerDragArea.startWinY + (at.y - headerDragArea.pressGlobal.y),
                             target)
-                        win.x = c.x
-                        win.y = c.y
+                        if (win.x !== c.x || win.y !== c.y) {
+                            win.x = c.x
+                            win.y = c.y
+                            headerDragArea.moved = true
+                        }
                     }
                     onReleased: {
                         const wasDragging = headerDragArea.dragging
-                        headerLongPress.stop()
+                        const didMove = headerDragArea.moved
                         headerDragArea.dragging = false
+                        headerDragArea.moved = false
                         win._dragging = false
-                        if (wasDragging)
+                        if (wasDragging && didMove)
                             win.savePosition()
                     }
                     onCanceled: {
                         const wasDragging = headerDragArea.dragging
-                        headerLongPress.stop()
+                        const didMove = headerDragArea.moved
                         headerDragArea.dragging = false
+                        headerDragArea.moved = false
                         win._dragging = false
-                        if (wasDragging)
+                        if (wasDragging && didMove)
                             win.savePosition()
-                    }
-
-                    Timer {
-                        id: headerLongPress
-                        interval: 350
-                        repeat: false
-                        onTriggered: {
-                            if (!headerDragArea.pressed)
-                                return
-                            // Re-anchor when the drag actually starts so any
-                            // movement during the hold does not make it jump.
-                            headerDragArea.startWinX = win.x
-                            headerDragArea.startWinY = win.y
-                            headerDragArea.pressGlobal = headerDragArea.mapToGlobal(headerDragArea.mouseX, headerDragArea.mouseY)
-                            headerDragArea.dragging = true
-                            win._dragging = true
-                        }
                     }
                 }
 
