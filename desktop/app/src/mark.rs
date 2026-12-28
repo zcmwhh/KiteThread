@@ -171,12 +171,13 @@ pub fn render_glyph(size: usize, color: [u8; 3]) -> Vec<u8> {
 /// icon and the app's own mark (`cargo xtask icons` writes both). Every
 /// outline winds the same way, so a nonzero fill unites them.
 #[allow(dead_code)]
-pub fn glyph_outlines(_large: bool) -> Vec<Vec<(f32, f32)>> {
+pub fn glyph_outlines(large: bool) -> Vec<Vec<(f32, f32)>> {
     let scale = |p: (f32, f32)| (50.0 + (p.0 - 50.0) * GLYPH_SCALE, 50.0 + (p.1 - 50.0) * GLYPH_SCALE);
+    let thread_half = if large { 1.9 } else { 2.3 };
     let mut outlines = Vec::new();
     outlines.push(KITE_POLY.iter().map(|&p| scale(p)).collect::<Vec<_>>());
     let thread: Vec<(f32, f32)> = THREAD_POINTS.iter().map(|&p| scale(p)).collect();
-    outlines.push(stroke_outline(&thread, 1.9));
+    outlines.push(stroke_outline(&thread, thread_half));
     for outline in &mut outlines {
         if signed_area(outline) < 0.0 {
             outline.reverse();
