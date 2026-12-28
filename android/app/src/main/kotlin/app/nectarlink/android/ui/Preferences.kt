@@ -268,7 +268,7 @@ class Preferences(context: Context) {
 
     companion object {
         private const val THEME = "theme"
-        /** Set by Quit, cleared when NectarLink starts again. */
+        /** Set by Quit, cleared when KiteThread starts again. */
         private const val APP_QUIT = "app_quit"
         private const val MODE = "mode"
         private const val SEED = "seed"
@@ -392,9 +392,9 @@ class Preferences(context: Context) {
                 .getBoolean(QUIET_WHILE_USING_PC, false)
 
         /**
-         * Keeps NectarLink's tasks out of the recent apps screen, or puts them
+         * Keeps KiteThread's tasks out of the recent apps screen, or puts them
          * back (#409): where clearing recent apps also stops what's running,
-         * NectarLink then can't be closed by accident.
+         * KiteThread then can't be closed by accident.
          */
         fun applyHideFromRecents(context: Context, hide: Boolean) {
             runCatching {
@@ -404,7 +404,7 @@ class Preferences(context: Context) {
             }
         }
 
-        /** Whether NectarLink keeps out of the recent apps screen (#409). */
+        /** Whether KiteThread keeps out of the recent apps screen (#409). */
         fun isHideFromRecents(context: Context): Boolean =
             context.applicationContext
                 .getSharedPreferences("appearance", Context.MODE_PRIVATE)

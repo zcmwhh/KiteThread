@@ -122,7 +122,7 @@ class AppUpdater(context: Context) {
         data object UpToDate : State
         data class Available(val update: Update) : State
 
-        /** Waiting for the user to let NectarLink install apps; continues when they have. */
+        /** Waiting for the user to let KiteThread install apps; continues when they have. */
         data class NeedsPermission(val update: Update) : State
 
         /** `total` is 0 until the size is known. */
@@ -208,7 +208,7 @@ class AppUpdater(context: Context) {
 
     /**
      * For the background: checks when due and, with automatic updates on, installs a newer
-     * release. Android 12 and later install it without asking once NectarLink has installed
+     * release. Android 12 and later install it without asking once KiteThread has installed
      * itself before; otherwise a notification asks for one tap. Nothing with automatic
      * checks off.
      */
@@ -392,7 +392,7 @@ class AppUpdater(context: Context) {
     /** Whether this app may install apps (the user allows it once, in Settings). */
     fun canInstall(): Boolean = context.packageManager.canRequestPackageInstalls()
 
-    /** Android's screen where the user lets NectarLink install updates. */
+    /** Android's screen where the user lets KiteThread install updates. */
     fun allowInstallsIntent(): Intent =
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -681,7 +681,7 @@ class AppUpdater(context: Context) {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     /**
-     * Quiet "NectarLink <version> is available" notification when automatic updates
+     * Quiet "KiteThread <version> is available" notification when automatic updates
      * are off: once per version, replaced in place when a newer version arrives.
      */
     private fun notifyAvailableIfNeeded(update: Update) {
@@ -718,7 +718,7 @@ class AppUpdater(context: Context) {
         if (clearRemembered) prefs.edit { remove(NOTIFIED_VERSION) }
     }
 
-    /** "NectarLink 0.2.0 is ready", opening Android's install prompt when tapped. */
+    /** "KiteThread 0.2.0 is ready", opening Android's install prompt when tapped. */
     internal fun notifyReady(confirm: Intent) {
         val version = (_state.value as? State.Installing)?.update?.title(context).orEmpty()
         // Return to Available so UpdateCard shows an actionable Update button instead of

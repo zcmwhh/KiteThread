@@ -55,7 +55,7 @@ class MirrorConsentTest {
     @Test
     fun openedByItselfItAsksOnlyAPcTheUserWantsAsked() {
         assertEquals(Step.Ask, MirrorRequests.firstStep(audio = false, openedUnasked = true, byHelper = false, askOn = true))
-        // Asking off: no Allow or Cancel of NectarLink's own (#1435).
+        // Asking off: no Allow or Cancel of KiteThread's own (#1435).
         assertEquals(Step.Share, MirrorRequests.firstStep(audio = false, openedUnasked = true, byHelper = false, askOn = false))
         // Asking turned on after the helper opened it still asks.
         assertEquals(Step.Ask, MirrorRequests.firstStep(audio = false, openedUnasked = false, byHelper = true, askOn = true))

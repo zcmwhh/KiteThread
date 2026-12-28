@@ -11,7 +11,7 @@ import "WheelCore.js" as WheelCore
  * clockwise, the selected sector is tinted, the icon tile of the selected item
  * lifts and springs up with a glow and a one-shot ripple, and the hub shows the
  * page title, the selected item and the mouse hints. Every colour, shape and
- * motion value comes from NectarLink's Theme / Tokens (geometry and one-shot
+ * motion value comes from KiteThread's Theme / Tokens (geometry and one-shot
  * motion constants come from the shared pure WheelCore.js port).
  *
  * This item never reads Preferences, a bridge or a global hook: its caller
@@ -211,7 +211,7 @@ Item {
     }
 
     // ---- Item icons ----
-    // `icon` may be an NectarLink Icons glyph / property name, or an image URL
+    // `icon` may be an KiteThread Icons glyph / property name, or an image URL
     // or path. Anything else falls back to a glyph chosen by module id/kind.
     function isImageIcon(icon) {
         if (icon === undefined || icon === null)
@@ -357,7 +357,7 @@ Item {
             GradientStop { position: 0.0; color: disc.discFillTop }
             GradientStop { position: 1.0; color: disc.discFillBottom }
         }
-        // Glass keeps NectarLink's optical rim, the other themes stay flat.
+        // Glass keeps KiteThread's optical rim, the other themes stay flat.
         GlassRim {
             objectName: "wheelGlassRim"
             radius: discBody.radius

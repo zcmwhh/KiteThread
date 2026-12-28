@@ -5,7 +5,7 @@ import "WheelCore.js" as WheelCore
 import "ShortcutStore.js" as ShortcutStore
 
 /*
- * The QuickWheel settings content, for embedding in NectarLink's Settings
+ * The QuickWheel settings content, for embedding in KiteThread's Settings
  * page. It is the body only: the host puts it in a SettingsSection/body; it
  * draws its own Cards and follows the app's theme, type, shapes and motion.
  *

@@ -130,7 +130,7 @@ Item {
         : root.noDevice
             ? qsTr("Pair your phone to view and dismiss notifications here.")
             : root.needsAccess
-                ? qsTr("Turn on Notification access in NectarLink on your phone to see alerts here.")
+                ? qsTr("Turn on Notification access in KiteThread on your phone to see alerts here.")
                 : root.toggleOff
                     ? qsTr("Turn on Notifications for this phone in Settings.")
                     : root.available

@@ -103,7 +103,7 @@ Window {
     height: Math.round(popupHeight + shadowMargin * 2)
     visible: false
     color: "transparent"
-    title: moduleTitle + (deviceName.length > 0 ? " · " + deviceName : "") + " · NectarLink"
+    title: moduleTitle + (deviceName.length > 0 ? " · " + deviceName : "") + " · KiteThread"
     // Qt.Tool: no taskbar button and no Alt-Tab entry. FramelessWindowHint: no
     // system title bar. StaysOnTop: above the app the wheel was used over.
     // NOT WindowDoesNotAcceptFocus: keyboard input (Esc, search, replies) must work.

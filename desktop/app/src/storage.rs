@@ -88,7 +88,7 @@ mod imp {
     use crate::state::{Changes, CoreStatus};
     use crate::{core_host, platform};
 
-    /// Provider prefix for sync root IDs (`NectarLink!<device_id>`).
+    /// Provider prefix for sync root IDs (`KiteThread!<device_id>`).
     #[cfg(windows)]
     const PROVIDER_PREFIX: &str = "Nectarlink!";
 
@@ -472,7 +472,7 @@ mod imp {
         platform::storage::shutdown();
     }
 
-    /// Unregisters all `NectarLink!*` sync roots from Windows (`--uninstall`).
+    /// Unregisters all `KiteThread!*` sync roots from Windows (`--uninstall`).
     #[cfg(windows)]
     pub fn unregister_all() {
         shutdown();
@@ -1117,7 +1117,7 @@ mod imp {
 
     /// What Explorer is told when the phone couldn't list or read something.
     /// A refusal (storage access off, or no All files access) isn't a network
-    /// problem: it's "access denied", and NectarLink says what to turn on.
+    /// problem: it's "access denied", and KiteThread says what to turn on.
     #[cfg(windows)]
     fn failure_status(device: DeviceId, error: &nectarlink_core::Error) -> NTSTATUS {
         match error {
@@ -1146,11 +1146,11 @@ mod imp {
         let name =
             core_host::host().hub.read(|s| s.name_of(&device)).unwrap_or_else(|| tr!("App", "your phone"));
         let body = if no_all_files_access {
-            tr!("Storage", "On the phone, allow All files access for NectarLink.")
+            tr!("Storage", "On the phone, allow All files access for KiteThread.")
         } else {
             tr!(
                 "Storage",
-                "On the phone, turn on Browse this phone's storage in File Explorer in NectarLink."
+                "On the phone, turn on Browse this phone's storage in File Explorer in KiteThread."
             )
         };
         crate::platform::toast::show(crate::platform::toast::Toast {
@@ -1158,7 +1158,7 @@ mod imp {
             key: format!("storage-refused-{device}"),
             title: tr!("Storage", "%1's files aren't shared with this PC", name),
             body,
-            attribution: "NectarLink".into(),
+            attribution: "KiteThread".into(),
             icon: None,
             image: None,
             actions: Vec::new(),
@@ -1461,7 +1461,7 @@ mod imp {
 
     /// Lets a file or folder move out of the phone's folder: it's deleted on
     /// the phone, and what leaves is made of plain files, so it opens and can
-    /// be restored without NectarLink. On success the item stays marked as
+    /// be restored without KiteThread. On success the item stays marked as
     /// being removed until Windows has moved it ([`Leaving::end_once_moved`]).
     ///
     /// Explorer deletes for good what's only on the phone and sends the rest
@@ -1819,7 +1819,7 @@ mod imp {
     }
 
     /// Turns placeholders back into plain files and folders, contents first.
-    /// Out of the phone's folder a placeholder still needs NectarLink, and
+    /// Out of the phone's folder a placeholder still needs KiteThread, and
     /// one put back would pass for a copy of the phone's and never be sent.
     /// Fails if any can't be turned. A file among those is marked as changed
     /// here, so the app sends it to the phone again rather than taking it

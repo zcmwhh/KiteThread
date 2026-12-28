@@ -226,7 +226,7 @@ class PhysicalInputTest {
           vendor    18d1
           product   0002
           version   0001
-          name:     "NectarLink keyboard"
+          name:     "KiteThread keyboard"
           location: "nectarlink/uhid"
           id:       "nectarlink-2"
           version:  1.0.1

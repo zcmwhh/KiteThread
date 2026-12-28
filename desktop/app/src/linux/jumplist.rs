@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use crate::i18n::tr;
 
-/// The command-line flag Jump List tasks pass back to NectarLink.
+/// The command-line flag Jump List tasks pass back to KiteThread.
 pub const ARG: &str = "--task";
 
 /// Jump-list tasks exposed on the launcher / dock right-click menu, in the
@@ -38,7 +38,7 @@ pub fn tasks() -> [(&'static str, String, String); 5] {
         (
             "open-timeline",
             tr!("JumpList", "Open Timeline"),
-            tr!("JumpList", "Open the chronological activity feed in NectarLink"),
+            tr!("JumpList", "Open the chronological activity feed in KiteThread"),
         ),
     ]
 }
@@ -95,7 +95,7 @@ pub fn build_desktop_file(exe: &Path, icon_path: &Path, custom_data_dir: Option<
         "[Desktop Entry]\n\
          Type=Application\n\
          Version=1.1\n\
-         Name=NectarLink\n\
+         Name=KiteThread\n\
          GenericName=Phone Companion\n\
          Comment=Connect your Android phone and Linux PC\n\
          Exec=\"{exe_str}\" %U\n\

@@ -78,7 +78,7 @@ pub fn pause_for_automation() {
     }
 }
 
-/// NectarLink is quitting: returns once a notification's change is undone.
+/// KiteThread is quitting: returns once a notification's change is undone.
 pub fn close() {
     if let Some(worker) = WORKER.get_or_init(|| None) {
         let (done, wait) = mpsc::channel();
@@ -163,7 +163,7 @@ impl Interruptions {
         }
     }
 
-    /// NectarLink is quitting: a notification's pause or lowering is undone,
+    /// KiteThread is quitting: a notification's pause or lowering is undone,
     /// but media a call paused stays paused while the call goes on, as before
     /// this worker. `call_volume::close` puts a lowered volume back after this.
     fn at_close(&self) -> Effects {

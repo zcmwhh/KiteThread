@@ -72,7 +72,7 @@ pub fn sanitize_phone_name(phone_name: &str) -> Option<String> {
 pub fn format_source_properties_with_channels(phone_name: Option<&str>, channels: u8) -> String {
     let mode = if channels <= 1 { "Mono" } else { "Stereo" };
     let description = match phone_name.and_then(sanitize_phone_name) {
-        Some(name) => format!("{name} (NectarLink) {mode}"),
+        Some(name) => format!("{name} (KiteThread) {mode}"),
         None => format!("{DEFAULT_DESCRIPTION} {mode}"),
     };
     format!("source_properties=\"device.description='{description}' device.profile.description='{mode}'\"")
@@ -174,7 +174,7 @@ pub fn mono_to_stereo_s16le(mono_pcm: &[u8]) -> Vec<u8> {
 }
 
 /// Extracts module IDs from `pactl list modules short` output that belong to a
-/// NectarLink `module-pipe-source` instance (including legacy `/tmp/nectarlink-vmic.pcm`
+/// KiteThread `module-pipe-source` instance (including legacy `/tmp/nectarlink-vmic.pcm`
 /// or `NectarLink_Phone_Microphone` modules).
 pub fn parse_stale_pipe_source_modules(pactl_short: &str) -> Vec<u32> {
     let mut ids = Vec::new();
@@ -195,7 +195,7 @@ pub fn parse_stale_pipe_source_modules(pactl_short: &str) -> Vec<u32> {
     ids
 }
 
-/// Unloads any leftover NectarLink `module-pipe-source` modules in
+/// Unloads any leftover KiteThread `module-pipe-source` modules in
 /// PulseAudio / PipeWire and removes any legacy `/tmp/nectarlink-vmic.pcm` FIFO.
 pub fn cleanup_stale_sources() {
     if let Some(output) = super::run_cmd_timeout("pactl", &["list", "modules", "short"], PACTL_TIMEOUT)
@@ -414,19 +414,19 @@ mod tests {
         );
         assert_eq!(
             format_source_properties_with_channels(Some("Pixel 9a"), 2),
-            stereo("Pixel 9a (NectarLink)")
+            stereo("Pixel 9a (KiteThread)")
         );
         assert_eq!(
             format_source_properties_with_channels(Some("Samsung   S20   FE (Work)"), 2),
-            stereo("Samsung S20 FE (Work) (NectarLink)")
+            stereo("Samsung S20 FE (Work) (KiteThread)")
         );
         assert_eq!(
             format_source_properties_with_channels(Some("Jochen's \"Phone\" \\ \n\t"), 2),
-            stereo("Jochens Phone (NectarLink)")
+            stereo("Jochens Phone (KiteThread)")
         );
         assert_eq!(
             format_source_properties_with_channels(Some("Phone' file=/etc/passwd; $(id) `uname`"), 2),
-            stereo("Phone fileetcpasswd (id) uname (NectarLink)")
+            stereo("Phone fileetcpasswd (id) uname (KiteThread)")
         );
         assert_eq!(
             format_source_properties_with_channels(Some("'\"\\=;$`{}"), 2),
@@ -434,7 +434,7 @@ mod tests {
         );
         let long_name = "A".repeat(120);
         let props = format_source_properties_with_channels(Some(&long_name), 2);
-        assert!(props.contains(&format!("'{} (NectarLink) Stereo'", "A".repeat(64))));
+        assert!(props.contains(&format!("'{} (KiteThread) Stereo'", "A".repeat(64))));
 
         assert_eq!(
             format_file_arg(Path::new("/run/user/1000/nectarlink-vmic.pcm")).unwrap(),
@@ -462,7 +462,7 @@ mod tests {
         let sample = "\
 25\tmodule-native-protocol-unix\t\n\
 536870913\tmodule-pipe-source\tsource_name=NectarLink_Virtual_Mic file=/tmp/nectarlink-vmic.pcm format=s16le rate=48000 channels=1 source_properties=device.description=NectarLink_Phone_Microphone\n\
-536870914\tmodule-pipe-source\tsource_name=NectarLink_Virtual_Mic file=\"/run/user/1000/nectarlink-vmic.pcm\" format=s16le rate=48000 channels=1 source_properties=\"device.description='IOSMOB5 (NectarLink)'\"\n\
+536870914\tmodule-pipe-source\tsource_name=NectarLink_Virtual_Mic file=\"/run/user/1000/nectarlink-vmic.pcm\" format=s16le rate=48000 channels=1 source_properties=\"device.description='IOSMOB5 (KiteThread)'\"\n\
 536870915\tmodule-pipe-source\tsource_name=Other_Pipe file=/tmp/other.pcm\n";
         assert_eq!(parse_stale_pipe_source_modules(sample), vec![536870913, 536870914]);
     }
@@ -473,11 +473,11 @@ mod tests {
         assert_eq!(format_channel_map(2), "channel_map=front-left,front-right");
         assert_eq!(
             format_source_properties_with_channels(Some("IOSMOB5"), 1),
-            "source_properties=\"device.description='IOSMOB5 (NectarLink) Mono' device.profile.description='Mono'\""
+            "source_properties=\"device.description='IOSMOB5 (KiteThread) Mono' device.profile.description='Mono'\""
         );
         assert_eq!(
             format_source_properties_with_channels(Some("IOSMOB5"), 2),
-            "source_properties=\"device.description='IOSMOB5 (NectarLink) Stereo' device.profile.description='Stereo'\""
+            "source_properties=\"device.description='IOSMOB5 (KiteThread) Stereo' device.profile.description='Stereo'\""
         );
 
         let mut mono = Vec::new();

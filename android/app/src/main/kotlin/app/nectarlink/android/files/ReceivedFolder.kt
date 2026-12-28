@@ -82,7 +82,7 @@ internal object ReceivedFolder {
             context.packageManager.queryIntentActivities(viewIntent(uri, type), PackageManager.MATCH_DEFAULT_ONLY)
         }.getOrDefault(emptyList())
 
-    /** The apps that can show a folder, each once, NectarLink left out. */
+    /** The apps that can show a folder, each once, KiteThread left out. */
     fun apps(context: Context): List<App> {
         val uri = folderUri(context, null)
         return FOLDER_TYPES.flatMap { type ->

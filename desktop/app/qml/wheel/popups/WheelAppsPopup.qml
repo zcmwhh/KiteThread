@@ -88,8 +88,8 @@ Item {
         if (String(f.reason || "").startsWith("android:"))
             return qsTr("Opening apps in windows needs Android %1 or newer on the phone.").arg(f.reason.slice(8))
         if (f.action === "raisePower" && f.target === "elevated")
-            return qsTr("Opening apps in windows needs Elevated running on the phone. Set it up in NectarLink on the phone, or plug the phone into this PC with USB debugging on. A cable also needs adb on this PC: Settings › Install on a phone gets it.")
-        return f.reason || qsTr("Set up Wireless debugging in NectarLink on the phone to open its apps here.")
+            return qsTr("Opening apps in windows needs Elevated running on the phone. Set it up in KiteThread on the phone, or plug the phone into this PC with USB debugging on. A cable also needs adb on this PC: Settings › Install on a phone gets it.")
+        return f.reason || qsTr("Set up Wireless debugging in KiteThread on the phone to open its apps here.")
     }
 
     function loadIfNeeded() {

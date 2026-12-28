@@ -440,7 +440,7 @@ fn installed_copy() -> bool {
 }
 
 /// Explanation shown in Settings when this Linux copy is owned by a package
-/// manager NectarLink doesn't update itself (such as AUR/pacman, Nix or Flatpak).
+/// manager KiteThread doesn't update itself (such as AUR/pacman, Nix or Flatpak).
 /// Like [`can_update`], the first call on Linux waits for the package managers.
 pub fn external_update_note() -> Option<String> {
     #[cfg(target_os = "linux")]
@@ -547,7 +547,7 @@ pub fn check_now(told: bool) -> Option<String> {
             if new {
                 announce(&update);
             }
-            Some(tr!("Updater", "NectarLink %1 is available.", update.title()))
+            Some(tr!("Updater", "KiteThread %1 is available.", update.title()))
         }
         Ok(None) => {
             mark_checked();
@@ -557,7 +557,7 @@ pub fn check_now(told: bool) -> Option<String> {
                 toast::remove(TOAST_GROUP, AVAILABLE_TOAST_KEY);
                 core_host::host().hub.update(|_| Changes::UPDATE);
             }
-            told.then(|| tr!("Updater", "NectarLink is up to date."))
+            told.then(|| tr!("Updater", "KiteThread is up to date."))
         }
         Err(e) => {
             tracing::info!(error = %e, "couldn't check for updates");
@@ -593,9 +593,9 @@ fn announce(update: &Update) {
     toast::show(toast::Toast {
         device: TOAST_GROUP.into(),
         key: AVAILABLE_TOAST_KEY.into(),
-        title: tr!("Updater", "NectarLink %1 is available", update.title()),
+        title: tr!("Updater", "KiteThread %1 is available", update.title()),
         body: tr!("Updater", "Update now, or later from Settings."),
-        attribution: "NectarLink".into(),
+        attribution: "KiteThread".into(),
         icon: None,
         image: None,
         actions: vec![(ACTION_UPDATE.into(), tr!("Updater", "Update"))],
@@ -1365,7 +1365,7 @@ pub fn run_service() -> ExitCode {
 /// After the administrator prompt, when there's no update task (Windows):
 /// does what the task does, on the channel the user follows, and opens the
 /// new version once it's installed. The app only asks; this copy of
-/// NectarLink, installed where only administrators can write, finds the
+/// KiteThread, installed where only administrators can write, finds the
 /// release, and checks and runs a copy that only administrators can change.
 pub fn run_elevated(channel: Option<&str>) -> ExitCode {
     if FORK_MANUAL_UPDATE {
@@ -1899,7 +1899,7 @@ fn strip_deleted(exe: std::path::PathBuf) -> std::path::PathBuf {
 fn relaunch_after_install(exe: &Path, version: &str) -> Result<(), String> {
     spawn_relauncher(exe, version, true).map_err(|e| {
         tracing::warn!(error = e, "installed, but can't start the new version");
-        tr!("Updater", "The update is installed. Restart NectarLink to use it.")
+        tr!("Updater", "The update is installed. Restart KiteThread to use it.")
     })
 }
 
@@ -2078,7 +2078,7 @@ pub fn announce_update(previous: String, shown: bool) {
     toast::remove(TOAST_GROUP, AVAILABLE_TOAST_KEY);
     after_start(
         shown,
-        tr!("Updater", "NectarLink is updated to %1", current),
+        tr!("Updater", "KiteThread is updated to %1", current),
         tr!("Updater", "Your phone reconnects on its own."),
     );
 }
@@ -2090,7 +2090,7 @@ pub fn announce_update_failed(shown: bool) {
     after_start(
         shown,
         tr!("Updater", "The update didn't install"),
-        tr!("Updater", "NectarLink is still on the version you had. Try again from Settings."),
+        tr!("Updater", "KiteThread is still on the version you had. Try again from Settings."),
     );
 }
 
@@ -2106,7 +2106,7 @@ fn after_start(shown: bool, title: String, body: String) {
             key: "updated".into(),
             title,
             body,
-            attribution: "NectarLink".into(),
+            attribution: "KiteThread".into(),
             icon: None,
             image: None,
             actions: Vec::new(),

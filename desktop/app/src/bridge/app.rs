@@ -223,11 +223,11 @@ pub mod qobject {
         /// What quitting would stop, as a JSON array of `quit::Live`.
         #[qinvokable]
         fn live_work(self: &AppController) -> QString;
-        /// Whether this desktop shows NectarLink's tray (or menu bar) icon,
+        /// Whether this desktop shows KiteThread's tray (or menu bar) icon,
         /// so a closed window can keep running there.
         #[qinvokable]
         fn has_tray(self: &AppController) -> bool;
-        /// Whether NectarLink is on its way out: asked to quit, or the system
+        /// Whether KiteThread is on its way out: asked to quit, or the system
         /// is ending the session.
         #[qinvokable]
         fn is_quitting(self: &AppController) -> bool;
@@ -265,7 +265,7 @@ pub mod qobject {
         /// so its banner is left out (macOS: one surface per notification).
         #[qinvokable]
         fn set_island_takes_alerts(self: &AppController, on: bool);
-        /// What NectarLink's menu bar item shows while something is live
+        /// What KiteThread's menu bar item shows while something is live
         /// (Nectar Island in the macOS menu bar): `kind` is `ringing`, `call`,
         /// `transfer`, `done`, `media` or `idle`; `seconds` is a call's time,
         /// below zero while it isn't known; `tooltip` says it in words.
@@ -285,7 +285,7 @@ pub mod qobject {
         /// place is unknown, and on other systems).
         #[qinvokable]
         fn menu_bar_panel_position(self: &AppController, width: i32, height: i32) -> QMap_QString_QVariant;
-        /// Whether NectarLink's menu bar item can be seen (macOS): shown, the
+        /// Whether KiteThread's menu bar item can be seen (macOS): shown, the
         /// menu bar on screen and not behind the camera housing.
         #[qinvokable]
         fn menu_bar_item_shown(self: &AppController) -> bool;
@@ -511,7 +511,7 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "unlockSetUp"]
         fn unlock_set_up(self: &AppController, device: &QString) -> bool;
-        /// Unlock with phone can't be turned on: this copy of NectarLink isn't
+        /// Unlock with phone can't be turned on: this copy of KiteThread isn't
         /// in Program Files, the only place Windows may load its sign-in part
         /// from (#783). Windows only.
         #[qinvokable]
@@ -867,11 +867,11 @@ pub mod qobject {
         /// something live would stop.
         #[qsignal]
         fn quit_asked(self: Pin<&mut AppController>);
-        /// NectarLink's menu bar item was clicked while something is live
+        /// KiteThread's menu bar item was clicked while something is live
         /// (macOS): the Island's card opens under it, or closes.
         #[qsignal]
         fn island_panel_toggled(self: Pin<&mut AppController>);
-        /// A click outside NectarLink while the Island's card is open (macOS).
+        /// A click outside KiteThread while the Island's card is open (macOS).
         #[qsignal]
         fn island_panel_dismissed(self: Pin<&mut AppController>);
         /// Show the Connection Doctor.
@@ -1130,7 +1130,7 @@ pub fn install_update_in_background() {
                     object.as_mut().set_update_progress(-1.0);
                     object.as_mut().set_update_status(QString::from(&tr!(
                         "App",
-                        "Installing. NectarLink reopens by itself."
+                        "Installing. KiteThread reopens by itself."
                     )));
                 }
                 Err(message) => {
@@ -1687,7 +1687,7 @@ impl cxx_qt::Initialize for qobject::AppController {
         );
 
         let labels = tray::MenuLabels {
-            open: tr!("App", "Open NectarLink"),
+            open: tr!("App", "Open KiteThread"),
             now_playing: tr!("App", "Now playing"),
             command_palette: tr!("App", "Command palette"),
             shelf: tr!("App", "Toggle Shelf"),
@@ -1697,7 +1697,7 @@ impl cxx_qt::Initialize for qobject::AppController {
             open_link: tr!("App", "Open copied link on phone"),
             pause_notifications: tr!("App", "Pause phone notifications"),
             resume_notifications: tr!("App", "Resume phone notifications"),
-            quit: tr!("App", "Quit NectarLink"),
+            quit: tr!("App", "Quit KiteThread"),
         };
         #[cfg(any(windows, target_os = "linux"))]
         super::subscribe(qt.clone(), Changes::MEDIA | Changes::DEVICES, Self::refresh_media_tray);
@@ -1705,7 +1705,7 @@ impl cxx_qt::Initialize for qobject::AppController {
         // wheel hook before that happens.
         #[cfg(windows)]
         let wheel_qt = qt.clone();
-        match tray::Tray::create("NectarLink", labels, move |event| on_tray_event(&qt, event)) {
+        match tray::Tray::create("KiteThread", labels, move |event| on_tray_event(&qt, event)) {
             Ok(tray) => {
                 tray.set_notifications_paused(crate::notifications::paused());
                 self.as_mut().rust_mut().tray = Some(tray);
@@ -2396,11 +2396,11 @@ impl qobject::AppController {
             tr!("App", "Pause phone notifications")
         };
         let items = [
-            Some(tr!("App", "Open NectarLink")),
+            Some(tr!("App", "Open KiteThread")),
             Some(tr!("App", "Island settings")),
             Some(pause),
             None,
-            Some(tr!("App", "Quit NectarLink")),
+            Some(tr!("App", "Quit KiteThread")),
         ];
         match popup_menu_at("nectarIsland", x, y, &items) {
             Some(0) => self.activate_requested(),
@@ -2471,13 +2471,13 @@ impl qobject::AppController {
         waiting_count: usize,
     ) {
         let mut tooltip = match (devices, online) {
-            (0, _) => tr!("App", "NectarLink · no devices paired"),
-            (_, 0) => tr!("App", "NectarLink · not connected"),
+            (0, _) => tr!("App", "KiteThread · no devices paired"),
+            (_, 0) => tr!("App", "KiteThread · not connected"),
             (_, 1) => battery.map_or_else(
-                || tr!("App", "NectarLink · 1 device connected"),
-                |b| tr!("App", "NectarLink · %1", b),
+                || tr!("App", "KiteThread · 1 device connected"),
+                |b| tr!("App", "KiteThread · %1", b),
             ),
-            (_, n) => tr!("App", "NectarLink · %1 devices connected", n),
+            (_, n) => tr!("App", "KiteThread · %1 devices connected", n),
         };
         if waiting_count > 0 {
             tooltip.push_str(&format!(" · {waiting_count} waiting"));
@@ -3245,7 +3245,7 @@ impl qobject::AppController {
         if arg == unlock::REGISTER_ARG && !unlock::installed_in_program_files() {
             // An administrator couldn't help: Windows loads the sign-in part
             // only from Program Files (#783).
-            tracing::warn!("unlock with phone: NectarLink isn't installed in Program Files; not asking");
+            tracing::warn!("unlock with phone: KiteThread isn't installed in Program Files; not asking");
             let _ =
                 qt.queue(move |object| object.unlock_result(device, QString::from("needs_program_files")));
             return;
@@ -4634,7 +4634,7 @@ fn find_guide_file_on_disk(file_stem: &str) -> Option<String> {
 fn load_guide_doc_content(raw_key: &str) -> (String, String) {
     let key = raw_key.trim().trim_end_matches(".md").to_ascii_lowercase();
     let top_level_title = match key.as_str() {
-        "overview" => Some(tr!("Guide", "NectarLink overview")),
+        "overview" => Some(tr!("Guide", "KiteThread overview")),
         "setup" => Some(tr!("Guide", "Install and first-time setup")),
         "features" => Some(tr!("Guide", "Features reference")),
         "permissions" => Some(tr!("Guide", "Android permissions and why each is optional")),
@@ -4651,10 +4651,10 @@ fn load_guide_doc_content(raw_key: &str) -> (String, String) {
 
     let (title, body) = match key.as_str() {
         "overview" => (
-            tr!("Guide", "NectarLink overview"),
+            tr!("Guide", "KiteThread overview"),
             tr!(
                 "Guide",
-                "NectarLink links your Android phone and your PC directly on your local network or over a USB cable.\n\n\
+                "KiteThread links your Android phone and your PC directly on your local network or over a USB cable.\n\n\
              How it works\n\
              - Devices discover each other over local Wi-Fi (mDNS) or USB (ADB reverse tunnel) and connect over QUIC (TLS 1.3).\n\
              - Every connection is mutually authenticated using Ed25519 device keys generated on each device.\n\
@@ -4669,10 +4669,10 @@ fn load_guide_doc_content(raw_key: &str) -> (String, String) {
             tr!("Guide", "Install and first-time setup"),
             tr!(
                 "Guide",
-                "1. Install NectarLink on your PC (Windows, Mac or Linux) and your Android phone (Android 8.0 or newer).\n\
+                "1. Install KiteThread on your PC (Windows, Mac or Linux) and your Android phone (Android 8.0 or newer).\n\
              2. Connect both devices to the same Wi-Fi network, or plug your phone into your PC with a USB cable.\n\
              3. Open the Pair step in the setup walkthrough, or click + (Pair a new device) at the bottom of the left rail.\n\
-             4. Scan the QR code from the NectarLink Android app, or select your phone from the nearby devices list and confirm that the 6-digit code matches on both screens.\n\
+             4. Scan the QR code from the KiteThread Android app, or select your phone from the nearby devices list and confirm that the 6-digit code matches on both screens.\n\
              5. Choose which features to share for that phone and grant only the Android permissions you want to use."
             ),
         ),
@@ -4680,7 +4680,7 @@ fn load_guide_doc_content(raw_key: &str) -> (String, String) {
             tr!("Guide", "Android permissions and why each is optional"),
             tr!(
                 "Guide",
-                "NectarLink never asks for every permission up front. Each feature works independently:\n\n\
+                "KiteThread never asks for every permission up front. Each feature works independently:\n\n\
              - Notification Access: Required only if you want phone notifications, inline replies, and notification-backed chat threads on your PC.\n\
              - SMS and Contacts: Required only if you want to read and send SMS/MMS messages or look up contact names on your PC.\n\
              - Phone and Call Log: Required only if you want incoming call alerts, call history, or dialing from your PC.\n\
@@ -4692,14 +4692,14 @@ fn load_guide_doc_content(raw_key: &str) -> (String, String) {
             tr!("Guide", "Elevated and Assist modes"),
             tr!(
                 "Guide",
-                "Most NectarLink features work in Standard mode with regular Android permissions. Two optional modes unlock deeper system integration:\n\n\
+                "Most KiteThread features work in Standard mode with regular Android permissions. Two optional modes unlock deeper system integration:\n\n\
              Elevated mode (Wireless debugging or root)\n\
              - Captures the phone screen without showing the Android cast confirmation prompt every time.\n\
              - Streams individual phone apps in separate desktop windows (virtual displays).\n\
              - Controls additional system quick toggles.\n\n\
              Assist mode (Android Accessibility Service)\n\
              - Injects mouse clicks, scrolling, and touch gestures when you control your phone from your PC.\n\
-             - NectarLink never reads screen text or logs keystrokes through the Accessibility service."
+             - KiteThread never reads screen text or logs keystrokes through the Accessibility service."
             ),
         ),
         "troubleshooting" => (
@@ -4708,9 +4708,9 @@ fn load_guide_doc_content(raw_key: &str) -> (String, String) {
                 "Guide",
                 "If your phone and PC do not see each other:\n\n\
              1. Open Connection Doctor from Settings › Connection or the Command Palette.\n\
-             2. Check that your Wi-Fi network profile in Windows is set to Private rather than Public, or click Fix in Connection Doctor to allow NectarLink through Windows Firewall.\n\
+             2. Check that your Wi-Fi network profile in Windows is set to Private rather than Public, or click Fix in Connection Doctor to allow KiteThread through Windows Firewall.\n\
              3. Verify that both devices are on the same subnet and that guest Wi-Fi client isolation is turned off on your router.\n\
-             4. You can also connect over a USB cable with USB debugging enabled; NectarLink automatically sets up a local tunnel."
+             4. You can also connect over a USB cable with USB debugging enabled; KiteThread automatically sets up a local tunnel."
             ),
         ),
         "privacy" => (
@@ -4736,7 +4736,7 @@ fn load_guide_doc_content(raw_key: &str) -> (String, String) {
              - Settings › Notifications for per-app rules (Show, Silent, or Hidden) and Do Not Disturb sync.\n\
              - Settings › Clipboard › Copy one-time codes.\n\n\
              What it needs\n\
-             - Notification Access permission enabled for NectarLink on your Android phone.\n\
+             - Notification Access permission enabled for KiteThread on your Android phone.\n\
              - The per-device Notifications toggle enabled on your PC."
             ),
         ),
@@ -4779,7 +4779,7 @@ fn load_guide_doc_content(raw_key: &str) -> (String, String) {
              - Settings › Clipboard › Sync clipboard.\n\n\
              What it needs\n\
              - Automatic PC-to-phone clipboard send works whenever your phone is connected.\n\
-             - Background phone-to-PC clipboard sync on Android 10+ uses notifications, the NectarLink quick tile, or Elevated mode."
+             - Background phone-to-PC clipboard sync on Android 10+ uses notifications, the KiteThread quick tile, or Elevated mode."
             ),
         ),
         "transfers" => (
@@ -4787,7 +4787,7 @@ fn load_guide_doc_content(raw_key: &str) -> (String, String) {
             tr!(
                 "Guide",
                 "What it does\n\
-             Sends files, folders, links, and text between your phone and PC at local network speed. If your phone is offline when you send, NectarLink places the item in the Waiting to send queue and delivers it automatically as soon as your phone reconnects.\n\n\
+             Sends files, folders, links, and text between your phone and PC at local network speed. If your phone is offline when you send, KiteThread places the item in the Waiting to send queue and delivers it automatically as soon as your phone reconnects.\n\n\
              Where to find it\n\
              - Home › Send files button, drag-and-drop anywhere on the window, Waiting to send card, and Transfers list.\n\
              - Windows File Explorer › right-click › Send to.\n\n\
@@ -4830,7 +4830,7 @@ fn load_guide_doc_content(raw_key: &str) -> (String, String) {
                 "What it does\n\
              Streams your PC's screen to your phone so you can view your desktop from across the room and use your phone as a trackpad or laser pointer.\n\n\
              Where to find it\n\
-             - Started from the NectarLink app on your phone.\n\
+             - Started from the KiteThread app on your phone.\n\
              - Settings › Screen › Share PC screen to phone.\n\n\
              What it needs\n\
              - The per-device Share PC screen to phone switch on your PC, or one-time approval when your phone requests to view your screen."
@@ -4841,7 +4841,7 @@ fn load_guide_doc_content(raw_key: &str) -> (String, String) {
             tr!(
                 "Guide",
                 "What it does\n\
-             Streams your phone camera into the NectarLink Virtual Camera on Windows so Zoom, Teams, Meet, Discord, and OBS can use your phone's rear or front camera at up to 4K.\n\n\
+             Streams your phone camera into the KiteThread Virtual Camera on Windows so Zoom, Teams, Meet, Discord, and OBS can use your phone's rear or front camera at up to 4K.\n\n\
              Where to find it\n\
              - Home › Phone as webcam.\n\
              - Settings › Camera › Start webcam.\n\n\
@@ -5058,7 +5058,7 @@ fn load_guide_doc_content(raw_key: &str) -> (String, String) {
             tr!(
                 "Guide",
                 "What it does\n\
-             Exposes an opt-in localhost HTTP/JSON and Server-Sent Events API on 127.0.0.1 (default port 53320) protected by a bearer token so scripts, CLI tools, and Stream Deck plugins can trigger NectarLink actions.\n\n\
+             Exposes an opt-in localhost HTTP/JSON and Server-Sent Events API on 127.0.0.1 (default port 53320) protected by a bearer token so scripts, CLI tools, and Stream Deck plugins can trigger KiteThread actions.\n\n\
              Where to find it\n\
              - Settings › Connection › Local automation API.\n\n\
              What it needs\n\
@@ -5904,7 +5904,7 @@ fn refresh_home_if_needed(device: DeviceId, force_sms: bool, force_calls: bool, 
 /// The Shelf window's title as its QML shows it: windows are found by title,
 /// so in another language the English one isn't there.
 fn shelf_title() -> String {
-    crate::i18n::translate("ShelfWindow", "NectarLink Shelf")
+    crate::i18n::translate("ShelfWindow", "KiteThread Shelf")
 }
 
 /// Space between the tray media flyout and the taskbar, in logical pixels.
@@ -5947,7 +5947,7 @@ fn native_flyout_position(
 }
 
 fn media_flyout_title() -> String {
-    crate::i18n::translate("MediaFlyoutWindow", "NectarLink Now playing")
+    crate::i18n::translate("MediaFlyoutWindow", "KiteThread Now playing")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -6074,7 +6074,7 @@ fn peer_permissions_json(p: &nectarlink_core::PeerPermissions) -> serde_json::Va
 }
 
 fn edge_drop_title() -> String {
-    crate::i18n::translate("EdgeDropWindow", "NectarLink Drop")
+    crate::i18n::translate("EdgeDropWindow", "KiteThread Drop")
 }
 
 #[cfg(windows)]

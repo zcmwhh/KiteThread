@@ -217,7 +217,7 @@ fn show(device: DeviceId, photo: &Photo) {
         key: format!("{device} {}", photo.id),
         title: if photo.screenshot { tr!("Photos", "New screenshot") } else { tr!("Photos", "New photo") },
         body: tr!("Photos", "From %1", name),
-        attribution: "NectarLink".into(),
+        attribution: "KiteThread".into(),
         icon: None,
         image: preview,
         actions: vec![
@@ -2323,7 +2323,7 @@ pub fn move_items(ids: Vec<String>, phone: DeviceId) -> bool {
     } else {
         show_message(tr!(
             "Photos",
-            "Update NectarLink on the phone to move originals. You can still save a copy."
+            "Update KiteThread on the phone to move originals. You can still save a copy."
         ));
         return false;
     }

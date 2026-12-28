@@ -32,7 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * What NectarLink does with personal data, said in the app before Android's
+ * What KiteThread does with personal data, said in the app before Android's
  * own prompt or settings page for it, with Continue and Not now (Google Play's
  * prominent disclosure, .private Play plan section 4).
  *
@@ -51,7 +51,7 @@ object Disclosures {
         val sharedWithPcs: Boolean = true,
         /** Shown on its own, never in one dialog with another kind. */
         val alone: Boolean = false,
-        /** Has a consent stored by NectarLink. */
+        /** Has a consent stored by KiteThread. */
         val remembered: Boolean = false,
     ) {
         Messages(R.string.disclosure_messages_title, R.string.disclosure_messages_text),

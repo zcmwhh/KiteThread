@@ -138,7 +138,7 @@ pub fn register_sync_root_thumbnail_provider(sync_root_id: &str) -> Result<(), S
 /// Builds the SDDL granting pipe access only to `user_sid`.
 ///
 /// With `medium_il` set, adds a Medium Mandatory Label so a Medium-IL
-/// `explorer.exe` can still connect if NectarLink was started elevated.
+/// `explorer.exe` can still connect if KiteThread was started elevated.
 fn pipe_sddl(user_sid: &str, medium_il: bool) -> Option<String> {
     if !wire::sid_ok(user_sid) {
         return None;
@@ -328,7 +328,7 @@ fn this_session() -> Option<u32> {
 
 fn create_pipe_instance(name: &str, user_sid: &str, first: bool) -> Result<OwnedHandle, i32> {
     // Prefer an explicit Medium-IL label so Medium-IL Explorer can connect even
-    // if NectarLink was started elevated; fall back to the DACL-only SDDL if
+    // if KiteThread was started elevated; fall back to the DACL-only SDDL if
     // Windows rejects the label.
     match create_pipe_with_sddl(name, user_sid, first, true) {
         Ok(h) => Ok(h),

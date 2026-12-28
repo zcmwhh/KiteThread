@@ -344,7 +344,7 @@ class PhoneStorageTest {
         // Reads aren't changes either.
         assertFalse(PhoneStorage.isFolderChange(0x1, mask, "photo.jpg"))
         assertFalse(PhoneStorage.isFolderChange(0x20, mask, "photo.jpg"))
-        // NectarLink's own temporary files don't count.
+        // KiteThread's own temporary files don't count.
         assertFalse(PhoneStorage.isFolderChange(0x100, mask, ".nectarlink-part"))
     }
 }

@@ -106,7 +106,7 @@ pub mod qobject {
         #[qproperty(QString, call_media, cxx_name = "callMedia")]
         /// Leave PC media alone while a call rings that the phone keeps quiet (#1090).
         #[qproperty(bool, call_media_skip_quiet, cxx_name = "callMediaSkipQuiet")]
-        /// Play one at a time: Play in NectarLink pauses the other players (#867).
+        /// Play one at a time: Play in KiteThread pauses the other players (#867).
         #[qproperty(bool, exclusive_playback, cxx_name = "exclusivePlayback")]
         /// What's playing as the Discord status (#925).
         #[qproperty(bool, discord_presence, cxx_name = "discordPresence")]
@@ -245,7 +245,7 @@ pub mod qobject {
         #[qproperty(bool, type_otp_hotkey_on, cxx_name = "typeOtpHotkeyOn")]
         /// Its keys (e.g. `"Ctrl+Alt+O"`).
         #[qproperty(QString, type_otp_hotkey, cxx_name = "typeOtpHotkey")]
-        /// AI agents may use NectarLink (MCP, the CLI, the v2 API). Off by default.
+        /// AI agents may use KiteThread (MCP, the CLI, the v2 API). Off by default.
         #[qproperty(bool, agent_access_enabled)]
         /// Every agent is read-only.
         #[qproperty(bool, agent_read_only)]
@@ -371,9 +371,9 @@ pub mod qobject {
         #[qproperty(i32, window_height)]
         /// Whether the main window was maximized when last open.
         #[qproperty(bool, window_maximized)]
-        /// Whether this OS build supports hiding NectarLink windows from screen capture.
+        /// Whether this OS build supports hiding KiteThread windows from screen capture.
         #[qproperty(bool, hide_from_screen_capture_supported)]
-        /// Exclude NectarLink windows, mirrored screens, and popups from screen sharing and screenshots.
+        /// Exclude KiteThread windows, mirrored screens, and popups from screen sharing and screenshots.
         #[qproperty(bool, hide_from_screen_capture)]
         /// Remove cached photo thumbnails and viewer previews as soon as a phone disconnects.
         #[qproperty(bool, clear_photo_thumbnails_on_disconnect)]
@@ -443,7 +443,7 @@ pub mod qobject {
         /// Connects to OBS with the saved settings and shows the result as a message.
         #[qinvokable]
         fn test_obs(self: &Preferences);
-        /// Use USB debugging as NectarLink started with it, which is what's in
+        /// Use USB debugging as KiteThread started with it, which is what's in
         /// effect until it restarts (#439).
         #[qinvokable]
         #[cxx_name = "usbDebuggingAtStart"]

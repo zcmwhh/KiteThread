@@ -9,7 +9,7 @@
 //!
 //! 1. **USB tools.** Android's `adb`: the PC's own when it has one (Android
 //!    Studio, a package manager, `PATH`), else Google's platform-tools,
-//!    downloaded on request from Google into NectarLink's data folder and
+//!    downloaded on request from Google into KiteThread's data folder and
 //!    checked against the SHA-1 Google publishes for them. The core's USB
 //!    connections use that copy too from then on.
 //! 2. **The phone.** Plugged in, with USB debugging on and this PC allowed.
@@ -36,7 +36,7 @@ use sha2::{Digest, Sha256};
 use crate::{core_host, platform::http, state::Changes, version};
 
 /// The phone app's package.
-pub const PACKAGE: &str = "app.nectarlink";
+pub const PACKAGE: &str = "app.kitethread";
 /// The oldest Android the phone app runs on (8.0).
 const MIN_SDK: u32 = 26;
 
@@ -75,7 +75,7 @@ pub enum Tools {
     /// Not looked for yet.
     #[default]
     Unknown,
-    /// This PC has adb (`own`: the copy NectarLink downloaded).
+    /// This PC has adb (`own`: the copy KiteThread downloaded).
     Ready {
         own: bool,
     },
@@ -999,7 +999,7 @@ mod tests {
     #[test]
     fn the_installed_version_comes_from_dumpsys() {
         assert_eq!(version_name("    versionName=0.1.6-nightly.10\n").as_deref(), Some("0.1.6-nightly.10"));
-        assert_eq!(version_name("Unable to find package: app.nectarlink\n"), None);
+    assert_eq!(version_name("Unable to find package: app.kitethread\n"), None);
         assert_eq!(version_name(""), None);
     }
 

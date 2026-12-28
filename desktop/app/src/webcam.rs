@@ -715,7 +715,7 @@ pub fn addon_busy() -> bool {
     state(|s| s.addon_busy)
 }
 
-/// Whether the add-on can't be set up because this copy of NectarLink isn't
+/// Whether the add-on can't be set up because this copy of KiteThread isn't
 /// in Program Files, the only place it's registered from on Windows.
 pub fn addon_needs_program_files() -> bool {
     #[cfg(windows)]
@@ -800,7 +800,7 @@ pub fn addon_status() -> String {
 pub fn setup_addon() {
     if addon_needs_program_files() {
         // The helper would refuse it: don't ask for administrator rights for nothing.
-        tracing::warn!("virtual camera: NectarLink isn't installed in Program Files; not asking");
+        tracing::warn!("virtual camera: KiteThread isn't installed in Program Files; not asking");
         return;
     }
     if addon_needs_signed_app() {
@@ -1240,7 +1240,7 @@ fn start_phone_camera(device: Option<DeviceId>, before: Option<RemoteStop>) {
                 }
                 Error::Unsupported => tr!(
                     "Webcam",
-                    "This phone's app doesn't support Webcam yet. Update NectarLink on the phone."
+                    "This phone's app doesn't support Webcam yet. Update KiteThread on the phone."
                 ),
                 Error::Offline | Error::NotPaired => tr!("Webcam", "The phone isn't connected."),
                 e => describe(&e),
@@ -1327,7 +1327,7 @@ fn start_phone_screen(device: Option<DeviceId>, before: Option<RemoteStop>) {
                     crate::bridge::app::needs_network()
                 }
                 Error::Unsupported => {
-                    tr!("Webcam", "This phone can't share its screen. Update NectarLink on the phone.")
+                    tr!("Webcam", "This phone can't share its screen. Update KiteThread on the phone.")
                 }
                 Error::Offline | Error::NotPaired => tr!("Webcam", "The phone isn't connected."),
                 e => describe(&e),
@@ -2279,7 +2279,7 @@ mod tests {
     #[test]
     fn a_fresh_window_list_replaces_the_old_one_and_says_when_it_changed() {
         let mut s = State::default();
-        // Listed before any window was open (NectarLink started at sign-in).
+        // Listed before any window was open (KiteThread started at sign-in).
         assert!(!take_window_list(&mut s, Vec::new()));
         assert!(s.pc_windows.is_empty());
 

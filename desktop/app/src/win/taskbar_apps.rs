@@ -826,7 +826,7 @@ fn launch_taskbar_app(app_id: &str) -> Result<String, String> {
 }
 
 fn focus_window_and_wait(hwnd: HWND) -> bool {
-    // Reuse NectarLink's existing foreground helper (it also handles the
+    // Reuse KiteThread's existing foreground helper (it also handles the
     // foreground-lock case QuickWheel's AttachThreadInput path handles).
     let focused = super::tray::focus_window(hwnd.0 as isize);
     if !focused {

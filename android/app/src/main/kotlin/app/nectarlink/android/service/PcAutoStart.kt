@@ -111,7 +111,7 @@ object PcAutoStart {
 
     /**
      * Opens the consent screen for a PC's mirror request through the Elevated helper,
-     * which Android lets open a screen where NectarLink may not (#1435). The caller
+     * which Android lets open a screen where KiteThread may not (#1435). The caller
      * checked that the request may start without asking ([MirrorRequests.show]). False
      * when the helper can't: the caller asks as usual. If the screen doesn't open in
      * [MIRROR_OPEN_MS], the request's notification is posted then.

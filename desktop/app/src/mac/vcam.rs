@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! macOS CoreMediaIO Camera Extension (`CMIOExtension`) discovery, registration,
-//! and shared-memory frame sink for `"NectarLink Webcam"`.
+//! and shared-memory frame sink for `"KiteThread Webcam"`.
 
 use std::{
     ffi::{CString, c_char, c_int, c_void},
@@ -39,7 +39,7 @@ pub fn parse_systemextensionsctl_list(output: &str) -> bool {
     })
 }
 
-/// Returns `true` if the NectarLink CoreMediaIO Camera Extension is currently
+/// Returns `true` if the KiteThread CoreMediaIO Camera Extension is currently
 /// activated and enabled in macOS (`systemextensionsctl list`).
 pub fn is_registered() -> bool {
     for bin in ["/usr/bin/systemextensionsctl", "systemextensionsctl"] {
@@ -143,7 +143,7 @@ fn set_status(text: impl Into<String>) {
 fn approval_message() -> String {
     tr!(
         "Webcam",
-        "Waiting for your approval: turn on NectarLink Webcam in System Settings › General › Login Items & Extensions › Camera Extensions."
+        "Waiting for your approval: turn on KiteThread Webcam in System Settings › General › Login Items & Extensions › Camera Extensions."
     )
 }
 
@@ -168,7 +168,7 @@ unsafe extern "C" {
     fn nl_sysext_can_install() -> c_int;
 }
 
-/// Whether this copy of NectarLink may install the camera extension. macOS
+/// Whether this copy of KiteThread may install the camera extension. macOS
 /// only lets an app signed with an Apple Developer ID, and a provisioning
 /// profile that allows system extensions, install one; an ad-hoc signed build
 /// can't. The signature doesn't change while the app runs, so it's read once.
@@ -190,7 +190,7 @@ fn describe_sysext_error(code: i32, text: &str) -> String {
     match code {
         2 => tr!(
             "Webcam",
-            "macOS didn't let this copy of NectarLink install the camera extension: its signature or provisioning profile doesn't allow system extensions."
+            "macOS didn't let this copy of KiteThread install the camera extension: its signature or provisioning profile doesn't allow system extensions."
         ),
         3 => tr!("Webcam", "Move NectarLink.app to the Applications folder, then try again."),
         4 => tr!("Webcam", "The camera extension isn't inside this copy of NectarLink.app."),
@@ -198,7 +198,7 @@ fn describe_sysext_error(code: i32, text: &str) -> String {
         11 | 12 => tr!("Webcam", "The camera extension request was canceled."),
         13 => tr!(
             "Webcam",
-            "Allow NectarLink Webcam in System Settings › General › Login Items & Extensions › Camera Extensions, then try again."
+            "Allow KiteThread Webcam in System Settings › General › Login Items & Extensions › Camera Extensions, then try again."
         ),
         _ if text.is_empty() => tr!("Webcam", "The camera extension request failed (%1).", code),
         _ => tr!("Webcam", "The camera extension request failed: %1", text),
@@ -232,7 +232,7 @@ fn request_extension(deactivate: bool) -> Result<(), String> {
         }
         SYSEXT_TIMEOUT => Err(tr!(
             "Webcam",
-            "The camera extension wasn't approved in time. Click Set up again, then turn on NectarLink Webcam in System Settings › General › Login Items & Extensions › Camera Extensions."
+            "The camera extension wasn't approved in time. Click Set up again, then turn on KiteThread Webcam in System Settings › General › Login Items & Extensions › Camera Extensions."
         )),
         _ => {
             // SAFETY: the function wrote a NUL-terminated string into `text` on failure.
@@ -251,7 +251,7 @@ pub fn register_hklm() -> Result<(), String> {
     if extension_bundle_path().is_none() {
         return Err(tr!(
             "Webcam",
-            "This copy of NectarLink doesn't include the camera extension. Install NectarLink from its DMG into the Applications folder."
+            "This copy of KiteThread doesn't include the camera extension. Install KiteThread from its DMG into the Applications folder."
         ));
     }
     request_extension(false)

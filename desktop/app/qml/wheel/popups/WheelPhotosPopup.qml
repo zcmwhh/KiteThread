@@ -666,7 +666,7 @@ Item {
                 : root.photoStatus === "unsupported" ? qsTr("未授予照片权限")
                 : root.photoStatus === "offline" ? qsTr("%1 未连接").arg(root.deviceName)
                 : qsTr("无法加载照片")
-            body: root.photoStatus === "off" ? qsTr("请在手机的 NectarLink 设置中开启照片。")
+            body: root.photoStatus === "off" ? qsTr("请在手机的 KiteThread 设置中开启照片。")
                 : root.photoStatus === "unsupported" ? qsTr("请在手机上授予照片权限。")
                 : root.photoStatus === "offline" ? qsTr("连接 %1 后即可查看照片。").arg(root.deviceName)
                 : qsTr("请稍后重试。")

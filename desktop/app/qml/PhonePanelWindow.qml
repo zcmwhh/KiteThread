@@ -3,14 +3,14 @@ import QtQuick
 import QtQuick.Window
 import app.nectarlink
 
-// Fork: the phone panel opened from NectarLink's single native notification-
+// Fork: the phone panel opened from KiteThread's single native notification-
 // area icon. It is a frameless tool window with a modular body; the default
 // modules are the phone status card and the notification feed. The module list
 // is saved locally and can be edited, reordered, hidden or added to in place.
 Window {
     id: win
     objectName: "phonePanelWindow"
-    title: qsTr("NectarLink 手机面板")
+    title: qsTr("KiteThread 手机面板")
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: "transparent"
     visible: false

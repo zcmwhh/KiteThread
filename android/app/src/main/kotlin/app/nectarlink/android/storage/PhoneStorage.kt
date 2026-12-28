@@ -57,7 +57,7 @@ import java.util.concurrent.TimeoutException
  * Security invariants:
  * - Paths are relative to the shared root; `..`, `.`, leading/trailing `/`,
  *   `\`, NUL, and control characters are rejected.
- * - Never exposes `/data`, `Android/data`, `Android/obb`, or NectarLink's own
+ * - Never exposes `/data`, `Android/data`, `Android/obb`, or KiteThread's own
  *   private directories.
  * - Symlinks resolving outside the canonical storage root (or into a blocked
  *   directory) are rejected.
@@ -808,7 +808,7 @@ class PhoneStorage(
          * Whether a folder watcher's event is a change to report. Android also delivers
          * events outside the mask, such as IGNORED when a watcher stops: reporting that one
          * had the PC list the folder again, which pushed out the next watcher, and so on.
-         * NectarLink's own temporary files don't count either.
+         * KiteThread's own temporary files don't count either.
          */
         internal fun isFolderChange(event: Int, mask: Int, file: String?): Boolean =
             (event and mask) != 0 && !(file != null && file.startsWith(".nectarlink"))
@@ -882,7 +882,7 @@ class PhoneStorage(
             if (hasAnyAccess(context)) listOf("storage.read", "storage.write", "storage.thumb") else emptyList()
 
         /**
-         * Intent to open Android's "All files access" settings screen for NectarLink. Where
+         * Intent to open Android's "All files access" settings screen for KiteThread. Where
          * All files access isn't offered ([offersAllFiles]: the Play build, which Play keeps
          * from it, and Android 10's scoped storage) it opens the folder picker instead
          * ([PickFolderActivity]).

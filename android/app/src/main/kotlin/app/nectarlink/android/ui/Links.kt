@@ -13,8 +13,11 @@ import android.net.Uri
  * which checks each is https on a known host; `LinksTest` pins them.
  */
 internal enum class Link(val url: String) {
-    DISCORD("https://nectarlink.org/discord"),
-    X("https://x.com/thtbee_"),
+    // KiteThread is an unofficial fork: the upstream author's Discord and X
+    // accounts are not this build's community, so both point at the fork's
+    // repository instead of presenting upstream as official for it.
+    DISCORD("https://github.com/zcmwhh/KiteThread"),
+    X("https://github.com/zcmwhh/KiteThread"),
     // Per build (StoreLinks in src/github, src/play, src/fdroid): the Google Play
     // build links neither donations (Play's payments policy) nor the code and its
     // APKs, and only it links the website's privacy page. Nothing opens an empty link.
@@ -26,7 +29,7 @@ internal enum class Link(val url: String) {
 
     companion object {
         /** The hosts these may point at; anything else isn't opened. */
-        val HOSTS = setOf("nectarlink.org", "x.com") + StoreLinks.HOSTS
+        val HOSTS = setOf("github.com") + StoreLinks.HOSTS
 
         /** Whether [address] is https on one of [HOSTS]. */
         fun allowed(address: String): Boolean {

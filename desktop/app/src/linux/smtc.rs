@@ -181,7 +181,7 @@ impl MprisRoot {
 
     #[zbus(property)]
     fn identity(&self) -> String {
-        "NectarLink".to_owned()
+        "KiteThread".to_owned()
     }
 
     #[zbus(property)]

@@ -48,7 +48,7 @@ import kotlin.concurrent.thread
  * [allAppLine]).
  */
 /**
- * Compiles NectarLink ahead of time from its startup profile, as Android does
+ * Compiles KiteThread ahead of time from its startup profile, as Android does
  * on its own only during idle maintenance. Asked once per version by
  * [Elevated]; allowed by name in the helper.
  */
@@ -229,10 +229,10 @@ object InputServer {
         setOf(app.nectarlink.android.service.PcAutoStart.OPEN_COMMAND)
     }
 
-    /** NectarLink granting itself WRITE_SECURE_SETTINGS through the helper (the Play build). */
+    /** KiteThread granting itself WRITE_SECURE_SETTINGS through the helper (the Play build). */
     internal const val SECURE_SETTINGS_GRANT = "pm grant $PKG android.permission.WRITE_SECURE_SETTINGS"
 
-    /** NectarLink giving WRITE_SECURE_SETTINGS back once nothing it does needs it (the Play build). */
+    /** KiteThread giving WRITE_SECURE_SETTINGS back once nothing it does needs it (the Play build). */
     internal const val SECURE_SETTINGS_REVOKE = "pm revoke $PKG android.permission.WRITE_SECURE_SETTINGS"
 
     /**
@@ -269,7 +269,7 @@ object InputServer {
     /**
      * Whether the app may run [cmd] through the helper: one of [allowedCommands],
      * a screen brightness, the screen's rotation, or uninstalling another app (a PC asked, D349), never
-     * NectarLink itself.
+     * KiteThread itself.
      */
     internal fun isAllowedCommand(cmd: String): Boolean {
         if (cmd in allowedCommands) return true
@@ -641,7 +641,7 @@ object InputServer {
     }
 
     /**
-     * What the helper grants NectarLink as it starts. The Play build leaves out
+     * What the helper grants KiteThread as it starts. The Play build leaves out
      * what Play would read as working around Android's own protections: the
      * sensitive-notification access Android 15 keeps for itself (one-time codes
      * in texts still reach PCs through Messages), which it sets back to Android's
@@ -862,7 +862,7 @@ object InputServer {
     /**
      * The phone clipboard's copy of [clip], from an app window: its text and
      * HTML only, since the shell may not pass on another app's content links.
-     * Null for NectarLink's own paste into the window (#713) or no text.
+     * Null for KiteThread's own paste into the window (#713) or no text.
      */
     private fun phoneCopyOf(clip: android.content.ClipData): android.content.ClipData? {
         val desc = clip.description
@@ -1031,7 +1031,7 @@ object InputServer {
     }
 
     /**
-     * A helper that [STAY]s ends once the APK it runs from is gone: NectarLink
+     * A helper that [STAY]s ends once the APK it runs from is gone: KiteThread
      * was uninstalled or updated, and nothing will connect to it again.
      */
     private fun stopWithOwnApk() {
@@ -1040,7 +1040,7 @@ object InputServer {
             while (true) {
                 Thread.sleep(APK_CHECK_MS)
                 if (!apk.exists()) {
-                    System.err.println("NectarLink's APK is gone: stopping")
+                    System.err.println("KiteThread's APK is gone: stopping")
                     if (displayTurnedOff || screenOffAsked) runCatching { askScreenPower(true) }
                     shutdown()
                 }
@@ -2992,7 +2992,7 @@ object InputServer {
         fun sendGamepadReport(buttons: Int, lx: Int, ly: Int, rx: Int, ry: Int, lt: Int, rt: Int): Boolean {
             if (!gamepadAttempted) {
                 gamepadAttempted = true
-                gamepadFd = openDevice("NectarLink Virtual Gamepad", 0x4EE8, GAMEPAD_RD)
+                gamepadFd = openDevice("KiteThread Virtual Gamepad", 0x4EE8, GAMEPAD_RD)
             }
             val fd = gamepadFd ?: return false
             val report = java.nio.ByteBuffer.allocate(13).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
@@ -3047,7 +3047,7 @@ object InputServer {
         )
 
         /** The device name, to find its pointer in `dumpsys input`. */
-        const val MOUSE_NAME = "NectarLink Virtual Mouse"
+        const val MOUSE_NAME = "KiteThread Virtual Mouse"
 
         @Volatile private var mouseFd: java.io.RandomAccessFile? = null
 

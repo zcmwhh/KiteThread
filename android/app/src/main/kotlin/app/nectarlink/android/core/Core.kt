@@ -1680,7 +1680,7 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
     }
 
     /**
-     * The phone stopped letting NectarLink reach the call's sound while the call went on
+     * The phone stopped letting KiteThread reach the call's sound while the call went on
      * (#1183): the sound is back on this phone, and [pcId] is told why, so it says so.
      * [detail] is what the helper said about it (which way failed and how), for both logs.
      */
@@ -2351,7 +2351,7 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
         }
     }
 
-    /** NectarLink was opened: look for PCs again, even after giving up or while backing off. */
+    /** KiteThread was opened: look for PCs again, even after giving up or while backing off. */
     fun retryReconnecting() {
         onDialing {
             if (reconnect.gaveUp) {
@@ -2757,7 +2757,7 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
 
     /**
      * Automatically sends non-sensitive text copied in the background while Elevated mode is running.
-     * Skips clips NectarLink itself wrote from a PC (`PhoneClipboard.isRecentEcho`).
+     * Skips clips KiteThread itself wrote from a PC (`PhoneClipboard.isRecentEcho`).
      */
     /** Tells [pcId] how loud to play this phone's sound (#577): the volume keys. */
     fun mirrorVolume(pcId: String, level: Int) {
@@ -3585,7 +3585,7 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
             it.pairingJoin(link)
         } catch (e: NectarlinkException) {
             val failure = when (e) {
-                is NectarlinkException.InvalidPairingLink -> PairingFailure.Other("not a NectarLink code")
+                is NectarlinkException.InvalidPairingLink -> PairingFailure.Other("not a KiteThread code")
                 is NectarlinkException.Denied -> PairingFailure.Rejected
                 else -> PairingFailure.Unreachable
             }
@@ -4270,7 +4270,7 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
                     } else {
                         current.outputDevices + app.nectarlink.core.AudioOutputDevice(
                             id = PHONE_SPEAKER_OUTPUT,
-                            name = "Phone speaker (NectarLink)",
+                            name = "Phone speaker (KiteThread)",
                             isDefault = false,
                         )
                     }
@@ -4426,7 +4426,7 @@ class Core(context: Context, private val scope: CoroutineScope) : EventListener 
      * Blocks; call off the main thread.
      */
     fun readWatchFile(pcId: String, offset: Long, length: Long): ByteArray {
-        val running = node ?: throw java.io.IOException("NectarLink isn't running")
+        val running = node ?: throw java.io.IOException("KiteThread isn't running")
         return running.watchFileRead(pcId, offset.toULong(), length.toULong()).data
     }
 

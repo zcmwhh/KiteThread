@@ -58,13 +58,13 @@ import java.security.SecureRandom
 
 /**
  * The Elevated level (docs/PLAN.md §4.6) through the phone's own wireless
- * debugging, with nothing else to install: the user pairs NectarLink once
- * with a pairing code, and from then on NectarLink connects to the phone's
+ * debugging, with nothing else to install: the user pairs KiteThread once
+ * with a pairing code, and from then on KiteThread connects to the phone's
  * debugging service and runs [InputServer] with the shell's permissions,
  * for real touch and keys on the mirrored screen.
  *
  * Wireless debugging turns itself off on a reboot or a new Wi-Fi network;
- * after the first pairing NectarLink may turn it back on itself
+ * after the first pairing KiteThread may turn it back on itself
  * (WRITE_SECURE_SETTINGS, which it grants itself through the shell).
  */
 object Elevated {
@@ -80,7 +80,7 @@ object Elevated {
     }
 
     /**
-     * Why starting failed. [RootDenied]: root didn't run NectarLink's command, or not as the
+     * Why starting failed. [RootDenied]: root didn't run KiteThread's command, or not as the
      * shell user. [RootNoGroups]: it did, but gave the shell user none of its groups, so the
      * helper couldn't open its socket (Magisk older than 26, #1250).
      */
@@ -106,7 +106,7 @@ object Elevated {
     private const val KEPT_HELPER = "shizuku_helper"
     /** The version [compileIfUpdated] last asked Android to compile. */
     private const val COMPILED_VERSION = "compiled_version"
-    /** Whether NectarLink turns Wireless debugging back on by itself (on unless turned off). */
+    /** Whether KiteThread turns Wireless debugging back on by itself (on unless turned off). */
     private const val TURN_ON_WIRELESS = "turn_on_wireless_debugging"
     /** Networks where Elevated started over Wireless debugging, oldest first ([WirelessDebuggingGuard]). */
     private const val WIRELESS_NETWORKS = "wireless_debugging_networks"
@@ -206,7 +206,7 @@ object Elevated {
      * offer root as a way to start. Only looks: nothing asks for root until the
      * user picks it. KernelSU and APatch show `su` only to apps they already
      * allow, so their manager apps count too (#291). Not cached: allowing
-     * NectarLink there and coming back shows it at once.
+     * KiteThread there and coming back shows it at once.
      */
     fun isRootAvailable(): Boolean =
         RootShell.SU_PATHS.any(::fileExists) ||
@@ -272,7 +272,7 @@ object Elevated {
 
     /**
      * Sets Elevated up through Shizuku, as the user asked: Shizuku asks once
-     * whether NectarLink may use it, and from then on Elevated starts through
+     * whether KiteThread may use it, and from then on Elevated starts through
      * it whenever Shizuku runs. The helper runs as the shell user, as through
      * Wireless debugging; a Shizuku running as root isn't used.
      */
@@ -399,7 +399,7 @@ object Elevated {
     // ---- Staying in sync ----
     //
     // Wireless debugging turns itself off when Wi-Fi drops or changes, and
-    // comes back (NectarLink turns it on, or the user does) a moment after
+    // comes back (KiteThread turns it on, or the user does) a moment after
     // the new network is up. A single attempt on the network change is
     // usually too early, so Elevated retries with a backoff while the phone
     // is on Wi-Fi, and starts right away when wireless debugging turns on.
@@ -554,7 +554,7 @@ object Elevated {
     /**
      * The Wi-Fi network the phone is on, or null when it isn't on one: its
      * [ReconnectPolicy.fingerprint], and its access point when Android gives
-     * the BSSID (only with location access since Android 9, which NectarLink
+     * the BSSID (only with location access since Android 9, which KiteThread
      * doesn't ask for). A VPN on top doesn't hide it: Wireless debugging
      * follows the Wi-Fi.
      */
@@ -595,7 +595,7 @@ object Elevated {
 
     private fun paired() = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(PAIRED, false)
 
-    /** The phone's own adbd, as NectarLink. */
+    /** The phone's own adbd, as KiteThread. */
     private class Connection(context: Context) : AbsAdbConnectionManager() {
         private val key = AdbKey.load(context.noBackupFilesDir.resolve("adb"))
 
@@ -870,7 +870,7 @@ object Elevated {
                 return false
             }
             RootShell.Choice.NotAllowed -> {
-                Log.i(TAG, "root didn't run NectarLink's command: not allowed, or no su it can run")
+                Log.i(TAG, "root didn't run KiteThread's command: not allowed, or no su it can run")
                 return false
             }
         }
@@ -1104,7 +1104,7 @@ object Elevated {
     }
 
     /**
-     * Whether NectarLink needs WRITE_SECURE_SETTINGS: always outside Play; in the Play
+     * Whether KiteThread needs WRITE_SECURE_SETTINGS: always outside Play; in the Play
      * build only for what the user turned on that writes them (Wireless debugging back
      * on, Assist on demand, Pause for banking apps).
      */
@@ -1113,7 +1113,7 @@ object Elevated {
             AssistOnDemand.isEnabled(context) || BankingPause.apps(context).isNotEmpty()
 
     /**
-     * Gives NectarLink WRITE_SECURE_SETTINGS now, through the running helper, after the
+     * Gives KiteThread WRITE_SECURE_SETTINGS now, through the running helper, after the
      * user turned on something that needs it. Only the Play build waits for that (the
      * others get it when Elevated starts, [grants]); without the helper running it
      * comes at its next start.
@@ -1153,7 +1153,7 @@ object Elevated {
             network = network,
         )
 
-    /** Wireless debugging back on, when NectarLink may (granted at the first start, and allowed here). */
+    /** Wireless debugging back on, when KiteThread may (granted at the first start, and allowed here). */
     private fun turnOnWirelessDebugging() {
         runCatching {
             if (Settings.Global.getInt(context.contentResolver, ADB_WIFI, 0) == 1) return
@@ -1177,14 +1177,14 @@ object Elevated {
     }
 
     /**
-     * What the shell grants NectarLink once, before the helper starts (however it starts).
+     * What the shell grants KiteThread once, before the helper starts (however it starts).
      * Notes what of it the user could have given in Android's settings but hadn't
      * ([noteGiven]), which the helper gives as it starts too ([InputServer.startGrants]).
      */
     private fun grants(): List<String> = buildList {
         val pkg = context.packageName
         val giving = mutableListOf<GiveBack.Shared>()
-        // Turning wireless debugging back on later is NectarLink's to do (in the Play build,
+        // Turning wireless debugging back on later is KiteThread's to do (in the Play build,
         // only once the user turned on something that writes secure settings).
         if (needsSecureSettings() &&
             context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED
@@ -1236,7 +1236,7 @@ object Elevated {
     }
 
     /**
-     * Gives back, through the running helper, what Elevated granted NectarLink
+     * Gives back, through the running helper, what Elevated granted KiteThread
      * ([GiveBack.commands]): the user turned Elevated off. Each command waits for the
      * helper to say it ran, so the helper stops only after the last. True when the
      * helper was there for all of them (one that didn't work, such as an app-op an older
@@ -1990,7 +1990,7 @@ object Elevated {
         return socket
     }
 
-    /** Lets NectarLink see which app is in front (for Pause for banking apps); false if Elevated isn't running. */
+    /** Lets KiteThread see which app is in front (for Pause for banking apps); false if Elevated isn't running. */
     fun grantUsageAccess(): Boolean {
         if (!BuildConfig.BANKING_PAUSE) return false
         val client = activeService()
@@ -2299,7 +2299,7 @@ object Elevated {
 
     /**
      * True when a PC may look after this phone's apps through the shell
-     * helper (#762): it runs, and NectarLink runs for the phone's main user,
+     * helper (#762): it runs, and KiteThread runs for the phone's main user,
      * whose apps the helper's commands act on. The system service has no
      * such calls. Never in the Play build, where a PC doesn't stop, clear or
      * turn off other apps (not offered, and the helper refuses it too).

@@ -51,7 +51,7 @@ Rectangle {
             width: parent.width
             role: "title"
             wrapMode: Text.WordWrap
-            text: card.sent ? qsTr("Thanks, the crash report is sent") : qsTr("NectarLink closed unexpectedly")
+            text: card.sent ? qsTr("Thanks, the crash report is sent") : qsTr("KiteThread closed unexpectedly")
         }
         Txt {
             width: parent.width
@@ -63,7 +63,7 @@ Rectangle {
                 ? qsTr("这个崩溃已在新版本 %1 修复；手脑互联 fork 请下载新的本地安装包手动升级。").arg(Report.crashFixedIn)
                 : Report.crashState === "failed"
                 ? qsTr("The crash report couldn't be sent. Use Look first to send it another way.")
-                : qsTr("A crash report helps fix it. It becomes a public issue on GitHub, with where in NectarLink it happened, your devices' versions, systems and models, their checks and how features have been doing.")
+                : qsTr("A crash report helps fix it. It becomes a public issue on GitHub, with where in KiteThread it happened, your devices' versions, systems and models, their checks and how features have been doing.")
         }
         Flow {
             width: parent.width

@@ -109,7 +109,7 @@ Window {
     // Recording and a dark phone screen show in the title, where they cover
     // nothing of the app (#340).
     title: [info.app ? qsTr("%1 · %2").arg(info.title).arg(deviceName)
-                     : deviceName.length > 0 ? qsTr("%1 · NectarLink").arg(deviceName) : qsTr("Phone screen · NectarLink"),
+                     : deviceName.length > 0 ? qsTr("%1 · KiteThread").arg(deviceName) : qsTr("Phone screen · KiteThread"),
             info.recording === true ? qsTr("Recording") : "",
             info.screenOff === true ? qsTr("Phone screen off") : ""].filter(t => t.length > 0).join(" · ")
     color: "black"
@@ -2070,11 +2070,11 @@ Window {
             color: "white"
             text: win.inputBlocked
                 ? (win.deviceName.length > 0
-                    ? qsTr("%1 runs on HarmonyOS, which doesn't let NectarLink control its screen. You can still view it.").arg(win.deviceName)
-                    : qsTr("This phone runs on HarmonyOS, which doesn't let NectarLink control its screen. You can still view it."))
+                    ? qsTr("%1 runs on HarmonyOS, which doesn't let KiteThread control its screen. You can still view it.").arg(win.deviceName)
+                    : qsTr("This phone runs on HarmonyOS, which doesn't let KiteThread control its screen. You can still view it."))
                   // Huawei's HDC tool can do it instead (#541).
                   + " " + qsTr("To control it through Huawei's HDC tool, see Settings › Control.")
-                : qsTr("To control the phone, turn on Control from your PC in NectarLink's settings on the phone.")
+                : qsTr("To control the phone, turn on Control from your PC in KiteThread's settings on the phone.")
         }
         Button {
             id: notifyPhoneBtn

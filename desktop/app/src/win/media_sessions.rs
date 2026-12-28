@@ -3,7 +3,7 @@
 //! sessions apps report to Windows (Global System Media Transport
 //! Controls), and commands from a phone sent to them.
 //!
-//! NectarLink's own session (a phone's media in the flyout) is left out, so
+//! KiteThread's own session (a phone's media in the flyout) is left out, so
 //! a phone never gets its own music back.
 
 #![allow(unsafe_code)]
@@ -51,7 +51,7 @@ type OnChange = Box<dyn Fn(Vec<MediaPlayer>) + Send + Sync>;
 static MANAGER: OnceLock<GlobalSystemMediaTransportControlsSessionManager> = OnceLock::new();
 /// Wakes the watcher to read the sessions again.
 static RECHECK: OnceLock<mpsc::Sender<()>> = OnceLock::new();
-/// When the sessions are read again after a command from NectarLink: some
+/// When the sessions are read again after a command from KiteThread: some
 /// players (AIMP, Spotifast) don't always say they paused or played, and
 /// Now playing, the media icon and the next Play or pause went by what they
 /// said before (#1157).
@@ -539,7 +539,7 @@ impl FallbackPositions {
     }
 }
 
-/// Every session but NectarLink's own, the one Windows considers current
+/// Every session but KiteThread's own, the one Windows considers current
 /// first.
 fn snapshot(
     live: &[(GlobalSystemMediaTransportControlsSession, String)],
@@ -577,7 +577,7 @@ fn snapshot(
     players.into_iter().map(|(_, p)| p).collect()
 }
 
-/// Whether a session's app ID is NectarLink's own: the process's ID, or the
+/// Whether a session's app ID is KiteThread's own: the process's ID, or the
 /// sparse package's (`Nectarlink.Desktop_<publisher>!Nectarlink`) when the
 /// app runs with package identity.
 fn is_own_id(id: &str) -> bool {
@@ -1242,7 +1242,7 @@ fn run_on(
     if call.and_then(|op| op.join()).map_err(failed)? { Ok("done") } else { Err(MediaError::Unsupported) }
 }
 
-/// Runs a command from a phone or NectarLink on one of this PC's sessions,
+/// Runs a command from a phone or KiteThread on one of this PC's sessions,
 /// then reads the sessions again shortly after, in case the player doesn't
 /// say what changed (#1157).
 pub fn command(player: &str, action: MediaAction, position: Option<u64>) -> Result<(), MediaError> {
@@ -1325,7 +1325,7 @@ pub fn playing_now() -> Option<Vec<String>> {
 }
 
 /// Tracks which PC media sessions were actively playing when a phone call
-/// started and were paused by NectarLink, so only those sessions are resumed
+/// started and were paused by KiteThread, so only those sessions are resumed
 /// when the call ends.
 #[derive(Debug, Default)]
 pub(crate) struct PausedForCall {

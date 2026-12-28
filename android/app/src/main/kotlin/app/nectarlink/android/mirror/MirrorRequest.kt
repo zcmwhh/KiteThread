@@ -86,7 +86,7 @@ object MirrorRequests {
      * Shows the request; false if it couldn't be shown: notifications are off for the
      * app and it isn't in front, where the consent screen opens by itself.
      *
-     * With Elevated, asking off for the PC, and Android's prompt waived for NectarLink
+     * With Elevated, asking off for the PC, and Android's prompt waived for KiteThread
      * (`PROJECT_MEDIA`), the helper opens the consent screen instead, so the request needs
      * no tap where the helper couldn't capture the screen itself (#1435).
      */
@@ -104,7 +104,7 @@ object MirrorRequests {
     }
 
     /**
-     * Posts the request's notification and, with NectarLink in front and [open], opens
+     * Posts the request's notification and, with KiteThread in front and [open], opens
      * its consent screen too. False if neither could be done.
      */
     internal fun ask(context: Context, request: MirrorRequest, pcName: String, open: Boolean = true): Boolean {
@@ -165,7 +165,7 @@ object MirrorRequests {
     }
 
     /**
-     * Whether Android shares the screen with NectarLink without its own prompt: the
+     * Whether Android shares the screen with KiteThread without its own prompt: the
      * `PROJECT_MEDIA` app-op Elevated allows (never in the Google Play build).
      */
     private fun promptWaived(context: Context): Boolean {
@@ -187,7 +187,7 @@ object MirrorRequests {
 
     /**
      * Whether the Elevated helper opens a request's consent screen rather than it waiting
-     * for a tap: in a build that may ([available], not Google Play's), with NectarLink not
+     * for a tap: in a build that may ([available], not Google Play's), with KiteThread not
      * in front (it opens there by itself), asking off for the PC, a request that may ask
      * at all, and Android's prompt waived, so nothing pops up on the phone uninvited.
      */
@@ -231,7 +231,7 @@ object MirrorRequests {
     /** A request nobody answered goes away after a while. */
     private const val REQUEST_TIMEOUT_MS = 2 * 60 * 1000L
 
-    /** Set when the request opened by itself because NectarLink was on screen, not from a tap. */
+    /** Set when the request opened by itself because KiteThread was on screen, not from a tap. */
     internal const val OPENED_UNASKED = "openedUnasked"
 
     /** Set when the Elevated helper opened the request, with asking off for its PC ([show]). */

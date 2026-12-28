@@ -5,7 +5,7 @@ import app.nectarlink
 import "WheelCore.js" as WheelCore
 
 /*
- * QuickWheel's overlay, drawn with NectarLink's theme and type.
+ * QuickWheel's overlay, drawn with KiteThread's theme and type.
  *
  * A transparent, frameless, always-on-top tool window: it never takes focus
  * and is transparent for mouse input. The lead's low-level hook (or any other
@@ -36,7 +36,7 @@ import "WheelCore.js" as WheelCore
 Window {
     id: wheelWin
     objectName: "nectarWheel"
-    title: qsTr("NectarLink 快捷轮盘")
+    title: qsTr("KiteThread 快捷轮盘")
 
     // Tool + no taskbar, topmost, frameless, transparent, never focused and
     // click-through: the hook reads the pointer, not this window.
@@ -64,7 +64,7 @@ Window {
     property real padding: 54
     // Hide after itemActivated(); turn off if the driver wants to hide itself.
     property bool hideOnActivate: true
-    // Qt 6.11+ (NectarLink builds against 6.12) already exposes QQuickWindow's
+    // Qt 6.11+ (KiteThread builds against 6.12) already exposes QQuickWindow's
     // read-only `devicePixelRatio` to QML: the wheel window's `devicePixelRatio`
     // is therefore the ratio of the screen the window is on, without this file
     // redeclaring (and colliding with) that built-in property. `windowDpr` is
@@ -365,7 +365,7 @@ Window {
         }
     }
 
-    // ---- Opening / page-switch motion (NectarLink token springs) ----
+    // ---- Opening / page-switch motion (KiteThread token springs) ----
 
     function playOpen() {
         openAnim.stop()

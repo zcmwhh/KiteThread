@@ -17,7 +17,7 @@ import java.util.Locale
 
 /**
  * The phone's crash records, kept with the core's in `diag/crashes`
- * (`nectarlink_core::diag::crash`): where a crash happened in NectarLink's
+ * (`nectarlink_core::diag::crash`): where a crash happened in KiteThread's
  * code and what kind it was, never the values it was working on.
  *
  * - [install] keeps a record of a Java or Kotlin crash as it happens.
@@ -174,7 +174,7 @@ object Crashes {
      */
     fun caught(context: Context, where: String, error: Throwable) {
         val frames = error.stackTrace.take(20).joinToString("\n") { "  at $it" }
-        android.util.Log.w("NectarLink", "caught in $where: ${error.javaClass.name}\n$frames")
+        android.util.Log.w("KiteThread", "caught in $where: ${error.javaClass.name}\n$frames")
         if (systemDying(error)) return
         runCatching {
             val record = exceptionRecord(
@@ -190,7 +190,7 @@ object Crashes {
     /**
      * Whether [error] came from Android's own system process dying: every
      * app's calls fail at that moment and the phone restarts its system, so
-     * it says nothing about NectarLink and isn't kept.
+     * it says nothing about KiteThread and isn't kept.
      */
     internal fun systemDying(error: Throwable, dead: String = "android.os.DeadSystemException"): Boolean =
         generateSequence(error) { it.cause }.take(16).any { it.javaClass.name == dead }
@@ -218,7 +218,7 @@ object Crashes {
     }
 
     /**
-     * The record of [error]: where (the top three frames in NectarLink's own
+     * The record of [error]: where (the top three frames in KiteThread's own
      * code, without line numbers, so a moved line is still the same bug)
      * and what (the exception's class; its message is left out, since it
      * may hold anything).

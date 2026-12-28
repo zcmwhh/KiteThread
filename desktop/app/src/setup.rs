@@ -12,7 +12,7 @@
 //! A program can't delete its own folder, so it first copies itself to a
 //! temporary folder (as `Nectarlink Uninstall.exe`) and carries on from
 //! there, then runs `uninstall.exe /S /PROGRESS=<file>` with administrator
-//! rights, and finally removes this user's NectarLink data. Files received
+//! rights, and finally removes this user's KiteThread data. Files received
 //! from phones (`Downloads\Nectarlink`), voice recordings and synced folders
 //! belong to the user and are kept.
 //!
@@ -33,11 +33,11 @@ pub const INSTALLER_ARG: &str = "--installer";
 pub const INSTALLED_ARG: &str = "--installed";
 
 /// Where the Android app is downloaded (the done screen's QR code and link).
-pub const ANDROID_URL: &str = "https://github.com/thtbee/nectarlink/releases/latest";
+pub const ANDROID_URL: &str = "https://github.com/zcmwhh/KiteThread/releases/latest";
 
 const APP_EXE: &str = if cfg!(windows) { "nectarlink-desktop.exe" } else { "nectarlink-desktop" };
 #[cfg(windows)]
-const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Nectarlink";
+const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\KiteThread";
 #[cfg(windows)]
 const SETUP_COPY_NAME: &str = "Nectarlink Uninstall.exe";
 
@@ -192,7 +192,7 @@ impl Step {
     /// What the window says while this step runs. Call on the Qt thread.
     pub fn label(self) -> String {
         match self {
-            Step::Closing => tr!("Setup", "Closing NectarLink"),
+            Step::Closing => tr!("Setup", "Closing KiteThread"),
             Step::Files => tr!("Setup", "Copying files"),
             #[cfg(not(target_os = "linux"))]
             Step::Firewall => tr!("Setup", "Allowing through Windows Firewall"),
@@ -255,11 +255,11 @@ pub enum Outcome {
     Failed(String),
 }
 
-/// Whether the desktop has NectarLink's shortcut, which setup only adds when
+/// Whether the desktop has KiteThread's shortcut, which setup only adds when
 /// asked to (#102).
 #[cfg(windows)]
 pub fn has_desktop_shortcut() -> bool {
-    crate::platform::shortcut::public_desktop_dir().is_some_and(|dir| dir.join("NectarLink.lnk").is_file())
+    crate::platform::shortcut::public_desktop_dir().is_some_and(|dir| dir.join("KiteThread.lnk").is_file())
 }
 
 #[cfg(not(windows))]
@@ -376,7 +376,7 @@ pub fn remove(installed: &Path, mut on_event: impl FnMut(Event)) -> Outcome {
     if !uninstaller.is_file() {
         return Outcome::Failed(tr!(
             "Setup",
-            "The uninstaller is missing. Reinstall NectarLink, then uninstall it."
+            "The uninstaller is missing. Reinstall KiteThread, then uninstall it."
         ));
     }
     let progress = progress_file("remove");
@@ -444,7 +444,7 @@ pub fn remove(installed: &Path, mut on_event: impl FnMut(Event)) -> Outcome {
         }
         Ok(126 | 127) => Outcome::Declined,
         Ok(code) => Outcome::Failed(tr!("Setup", "Uninstall stopped with code %1.", code)),
-        Err(e) => Outcome::Failed(tr!("Setup", "Couldn't uninstall NectarLink: %1", e)),
+        Err(e) => Outcome::Failed(tr!("Setup", "Couldn't uninstall KiteThread: %1", e)),
     }
 }
 
@@ -476,7 +476,7 @@ pub fn remove_user_data() {
     if let Err(e) = std::fs::remove_dir_all(&data)
         && e.kind() != std::io::ErrorKind::NotFound
     {
-        tracing::warn!(error = %e, "can't remove all of NectarLink's data");
+        tracing::warn!(error = %e, "can't remove all of KiteThread's data");
     }
 }
 

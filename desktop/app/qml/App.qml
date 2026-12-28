@@ -6,7 +6,7 @@ import QtQml.Models
 import app.nectarlink
 
 // Application root. The main window exists only while it's open: closing it
-// destroys it (freeing its GPU resources) and NectarLink keeps running in
+// destroys it (freeing its GPU resources) and KiteThread keeps running in
 // the tray. A tray click, a second launch or a ringing request reopens it.
 QtObject {
     id: app
@@ -268,7 +268,7 @@ QtObject {
 
     // The phone status glyph lives on the taskbar beside the Windows system
     // icons. It is a topmost tool window, not a notification-area icon:
-    // NectarLink keeps its single tray icon for the app itself.
+    // KiteThread keeps its single tray icon for the app itself.
     readonly property int taskbarPhoneRow: {
         DeviceList.revision
         DeviceList.count
@@ -329,7 +329,7 @@ QtObject {
     // Native second phone tray icon (Windows): push the selected phone's
     // current state to the Rust shell-notify thread. The old borderless
     // PhoneTaskbarWidget overlay is retired; Rust owns the phone icon next
-    // to the NectarLink tray icon, including DPI/theme adaptation, tooltip
+    // to the KiteThread tray icon, including DPI/theme adaptation, tooltip
     // and the Windows 11 taskbar-promotion setting.
     function syncPhoneTray() {
         if (typeof AppController.setPhoneTrayStatus !== "function")
@@ -430,7 +430,7 @@ QtObject {
     }
 
     // The main window closed for good: MainWindow.handleClose() already chose
-    // to keep running, or NectarLink is on its way out.
+    // to keep running, or KiteThread is on its way out.
     function onMainClosed() {
         if (mainLoader.active && mainLoader.item)
             mainLoader.item.saveWindowState()

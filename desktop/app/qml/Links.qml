@@ -9,13 +9,14 @@ import QtQuick
 QtObject {
     id: links
 
-    readonly property string discord: "https://nectarlink.org/discord"
-    readonly property string x: "https://x.com/thtbee_"
-    readonly property string donate: "https://buymeacoffee.com/thtbee_"
-    readonly property string repo: "https://github.com/thtbee/nectarlink"
-    readonly property string releases: "https://github.com/thtbee/nectarlink/releases"
-    readonly property string latestRelease: "https://github.com/thtbee/nectarlink/releases/latest"
-    readonly property string privacy: "https://github.com/thtbee/nectarlink/blob/main/docs/guide/privacy-and-security.md"
+    // KiteThread / 鸢线互联 is an unofficial fork of NectarLink. Project links
+    // point at the fork's own repository; the upstream author's Discord, X and
+    // donation pages are not the fork's, so they are left out instead of
+    // presenting them as official for this build.
+    readonly property string repo: "https://github.com/zcmwhh/KiteThread"
+    readonly property string releases: "https://github.com/zcmwhh/KiteThread/releases"
+    readonly property string latestRelease: "https://github.com/zcmwhh/KiteThread/releases/latest"
+    readonly property string privacy: "https://github.com/zcmwhh/KiteThread/blob/main/docs/guide/privacy-and-security.md"
     readonly property string androidSdkTerms: "https://developer.android.com/studio/terms"
     readonly property string oemUsb: "https://developer.android.com/studio/run/oem-usb"
 

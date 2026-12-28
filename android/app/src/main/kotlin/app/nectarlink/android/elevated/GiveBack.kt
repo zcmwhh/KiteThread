@@ -3,7 +3,7 @@ package app.nectarlink.android.elevated
 
 /**
  * What turning Elevated off gives back ([Elevated.forget]): every grant and app-op the
- * shell gave NectarLink as Elevated started (`Elevated.grants`, [InputServer.startGrants])
+ * shell gave KiteThread as Elevated started (`Elevated.grants`, [InputServer.startGrants])
  * or later (`Elevated.grantSecureSettings`, `Elevated.grantUsageAccess`), set back to
  * Android's rule while the helper still runs. Not on an ordinary stop or restart.
  */

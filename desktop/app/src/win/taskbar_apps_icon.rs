@@ -513,10 +513,10 @@ mod tests {
     fn shortcut_stem_matching_ignores_punctuation_and_case() {
         assert!(stem_matches("File Explorer (2)", "File Explorer (2)"));
         assert!(stem_matches("Microsoft Edge", "Microsoft Edge"));
-        assert!(stem_matches("NectarLink", "NectarLink"));
+        assert!(stem_matches("KiteThread", "KiteThread"));
         assert!(stem_matches("Steam", "Steam"));
         assert!(!stem_matches("Steam", "Epic Games"));
-        assert!(!stem_matches("", "NectarLink"));
+        assert!(!stem_matches("", "KiteThread"));
     }
 
     #[test]

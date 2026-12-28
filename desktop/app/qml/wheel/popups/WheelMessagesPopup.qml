@@ -97,7 +97,7 @@ Item {
     readonly property string replyPlaceholder: root.chatRepliesOff
         ? qsTr("Replies are available while the notification is active on your phone")
         : root.groupBlocked
-            ? qsTr("Update NectarLink on the phone to reply to a group")
+            ? qsTr("Update KiteThread on the phone to reply to a group")
             : Messages.currentIsChat
                 ? qsTr("Reply in %1…").arg(Messages.currentAppName)
                 : qsTr("Text message")

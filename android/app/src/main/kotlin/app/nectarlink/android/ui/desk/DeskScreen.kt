@@ -1072,7 +1072,7 @@ private val EDGE = 24.dp
 @Immutable
 internal data class DeskInsets(val left: Dp, val top: Dp, val right: Dp, val bottom: Dp)
 
-/** The phone's own battery, kept up to date while Desk clock is shown (also with NectarLink's service off). */
+/** The phone's own battery, kept up to date while Desk clock is shown (also with KiteThread's service off). */
 @Composable
 private fun rememberPhoneBattery(): Battery? {
     val context = LocalContext.current
