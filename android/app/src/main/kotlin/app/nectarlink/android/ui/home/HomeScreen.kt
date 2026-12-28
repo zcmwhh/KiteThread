@@ -301,6 +301,8 @@ fun HomeScreen(
     highlightTarget: GuideHighlightTarget? = null,
     onHighlightConsumed: () -> Unit = {},
     onEditingChange: (Boolean) -> Unit = {},
+    /** The PC the selected Home card belongs to, or null when a peer/Android is selected. */
+    onActivePcChanged: (String?) -> Unit = {},
     onShowUndoSnackbar: (message: String, undoLabel: String, onUndo: () -> Unit) -> Unit = { _, _, _ -> },
     /** How much of the bottom the floating dock covers: the clip notice sits above it. */
     bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
@@ -342,6 +344,10 @@ fun HomeScreen(
         }
     }
     val activeKind = if (activeDevice?.isAndroid == true) HomeDeviceKind.PEER else HomeDeviceKind.PC
+    // The PC Home has selected, so the landscape auto-Desk can prefer it. A peer
+    // selection reports null: there's no active PC, and the auto logic falls back.
+    val activePcId = activeDevice?.takeIf { !it.isAndroid }?.id
+    LaunchedEffect(activePcId) { onActivePcChanged(activePcId) }
     val nullLayoutFlow = remember { kotlinx.coroutines.flow.MutableStateFlow<HomeLayout?>(null) }
     val layoutFlow: kotlinx.coroutines.flow.StateFlow<HomeLayout?> = remember(context, activeDevice?.id, activeKind) {
         activeDevice?.let { HomeLayoutStore.flow(context, it.id, activeKind) } ?: nullLayoutFlow

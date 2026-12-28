@@ -168,6 +168,31 @@ class TabletLogicTest {
     }
 
     @Test
+    fun phoneRatioDetectedForPhonesOnly() {
+        // 1080x2400 phone portrait/landscape (≈393x873dp): long/short > 1.8.
+        assertTrue(isPhoneRatio(393f, 873f))
+        assertTrue(isPhoneRatio(873f, 393f))
+        // A 16:10 tablet (1280x800dp-ish) is not a phone proportion.
+        assertFalse(isPhoneRatio(1280f, 800f))
+        // Boundary: exactly 1.8 is not "greater than".
+        assertFalse(isPhoneRatio(1080f, 600f))
+        assertTrue(isPhoneRatio(1000f, 555f))
+    }
+
+    @Test
+    fun capsuleMetricsCompactOnPhones() {
+        val phone = tabletCapsuleMetrics(393f, phone = true)
+        assertTrue(phone.compact)
+        assertTrue(phone.coverDp < 30f)
+        assertTrue(phone.expandedCoverDp < 52f)
+        val tablet = tabletCapsuleMetrics(1280f, phone = false)
+        assertFalse(tablet.compact)
+        assertTrue(tablet.coverDp >= 30f)
+        assertTrue(tablet.buttonDp >= 28f)
+        assertTrue(phone.stackGapDp <= tablet.stackGapDp)
+    }
+
+    @Test
     fun timeFormatting() {
         assertEquals("0:00", tabletFormatTime(0L))
         assertEquals("1:05", tabletFormatTime(65_000L))

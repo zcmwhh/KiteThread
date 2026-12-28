@@ -61,6 +61,10 @@ class Preferences(context: Context) {
     private val _hideFromRecents = MutableStateFlow(prefs.getBoolean(HIDE_FROM_RECENTS, false))
     val hideFromRecents: StateFlow<Boolean> = _hideFromRecents.asStateFlow()
 
+    /** Whether the Desk clock opens on its own when the phone is held in landscape. */
+    private val _autoDeskInLandscape = MutableStateFlow(prefs.getBoolean(AUTO_DESK_IN_LANDSCAPE, true))
+    val autoDeskInLandscape: StateFlow<Boolean> = _autoDeskInLandscape.asStateFlow()
+
     private val _backgroundServiceEnabled = MutableStateFlow(prefs.getBoolean(BACKGROUND_SERVICE_ENABLED, true))
     val backgroundServiceEnabled: StateFlow<Boolean> = _backgroundServiceEnabled.asStateFlow()
 
@@ -236,6 +240,11 @@ class Preferences(context: Context) {
         applyHideFromRecents(appContext, hide)
     }
 
+    fun updateAutoDeskInLandscape(enabled: Boolean) {
+        prefs.edit { putBoolean(AUTO_DESK_IN_LANDSCAPE, enabled) }
+        _autoDeskInLandscape.value = enabled
+    }
+
     fun updateBackgroundServiceEnabled(enabled: Boolean) {
         prefs.edit { putBoolean(BACKGROUND_SERVICE_ENABLED, enabled) }
         _backgroundServiceEnabled.value = enabled
@@ -289,6 +298,8 @@ class Preferences(context: Context) {
         private const val MIN_SOUND_BUFFER_MS = 40
         private const val MAX_SOUND_BUFFER_MS = 500
         private const val HIDE_FROM_RECENTS = "hide_from_recents"
+        /** The landscape auto-Desk-clock switch. On by default; off means nothing opens on its own. */
+        internal const val AUTO_DESK_IN_LANDSCAPE = "auto_desk_in_landscape"
         internal const val BACKGROUND_SERVICE_ENABLED = "background_service_enabled"
         private const val AWAY_MODE = "away_mode"
         private const val OWN_NAME = "own_name"

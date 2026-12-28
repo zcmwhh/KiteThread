@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Tablet mode strings. Kept in their own file so other agents' strings.xml work is untouched. -->
+<resources>
+    <string name="tablet_btn_fullscreen">Full screen</string>
+    <string name="tablet_btn_numpad">Number pad</string>
+    <string name="tablet_btn_keyboard">Keyboard</string>
+    <string name="tablet_btn_settings">Settings</string>
+
+    <string name="tablet_hud_offline">Offline</string>
+    <string name="tablet_hud_latency_unknown">— ms</string>
+    <string name="tablet_hud_latency">%1$s ms</string>
+    <string name="tablet_hud_peak">%1$s ms · peak %2$s</string>
+    <string name="tablet_hud_offset">Lyric offset %1$s s</string>
+
+    <string name="tablet_status_denied">The PC did not allow control</string>
+    <string name="tablet_status_offline">The PC is offline</string>
+    <string name="tablet_status_unsupported">The PC does not support that</string>
+    <string name="tablet_fn_hint">Fn has no function here</string>
+    <string name="tablet_numlock_hint">NumLock is not supported yet</string>
+
+    <string name="tablet_mode_touchpad">Touchpad</string>
+    <string name="tablet_mode_drawer">Drawer</string>
+    <string name="tablet_mode_full">Full</string>
+    <string name="tablet_mode_split">Split</string>
+    <string name="tablet_mode_surround">Surround</string>
+    <string name="tablet_mode_exit">Exit</string>
+
+    <string name="tablet_touchpad_hint">Touchpad · one finger moves · tap clicks · two fingers scroll · three-finger gestures</string>
+    <string name="tablet_touchpad_above">Touchpad above</string>
+    <string name="tablet_touchpad">Touchpad</string>
+
+    <string name="tablet_media_playlist_soon">Playlists are coming in a later update</string>
+    <string name="tablet_media_seek_unsupported">This player cannot seek</string>
+    <string name="tablet_media_mute">Mute</string>
+    <string name="tablet_media_unmute">Unmute</string>
+    <string name="tablet_media_collapse_hint">Tap empty space to collapse</string>
+    <string name="tablet_media_play">Play</string>
+    <string name="tablet_media_pause">Pause</string>
+    <string name="tablet_media_previous">Previous</string>
+    <string name="tablet_media_next">Next</string>
+    <string name="tablet_media_playlist">Playlist</string>
+
+    <string name="tablet_settings_title">Tablet mode settings</string>
+    <string name="tablet_settings_done">Done</string>
+    <string name="tablet_settings_section_touchpad">Touchpad</string>
+    <string name="tablet_settings_sensitivity">Sensitivity</string>
+    <string name="tablet_settings_speed">Scroll speed</string>
+    <string name="tablet_settings_natural">Natural scrolling (fingers push content)</string>
+    <string name="tablet_settings_accel">Pointer acceleration</string>
+    <string name="tablet_settings_hold_drag">Hold then drag (hold 0.3s then move)</string>
+    <string name="tablet_settings_section_look">Lyrics and appearance</string>
+    <string name="tablet_settings_lyrics">Scrolling lyrics</string>
+    <string name="tablet_settings_lyrics_centered">Center lyrics</string>
+    <string name="tablet_settings_cover_bg">Cover background (blurred)</string>
+    <string name="tablet_settings_glass_dark">Dark glass</string>
+    <string name="tablet_settings_section_sync">Lyric sync</string>
+    <string name="tablet_settings_offset_value">%1$s s</string>
+    <string name="tablet_settings_offset_minus">−1 s</string>
+    <string name="tablet_settings_offset_plus">+1 s</string>
+    <string name="tablet_settings_offset_reset">Reset</string>
+    <string name="tablet_settings_gestures">Touchpad gestures: one finger moves · tap clicks · double-tap then drag · two fingers scroll and pinch · two-finger tap right-clicks · three-finger tap opens Start · three fingers up/down open Task View or show the desktop · three fingers left/right switch windows</string>
+
+    <string name="tablet_key_space">Space</string>
+    <string name="tablet_key_trackpad">Trackpad</string>
+    <string name="tablet_key_backspace">Backspace</string>
+    <string name="tablet_key_enter">Enter</string>
+
+    <string name="tablet_numpad_back">← Back</string>
+    <string name="tablet_numpad_zero_ins">0 / Ins</string>
+    <string name="tablet_numpad_dot_del">. / Del</string>
+</resources>

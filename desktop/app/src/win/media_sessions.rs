@@ -466,6 +466,11 @@ struct FallbackSeen {
     position: u64,
     playing: bool,
     at: Instant,
+    /// The last value the player itself reported, kept even across polls
+    /// where that report was rejected as stale. Used to recognise a real
+    /// backward seek: after the jump, the reporter starts advancing in step
+    /// with real time again.
+    last_reported: Option<u64>,
 }
 
 impl FallbackPositions {
@@ -494,11 +499,27 @@ impl FallbackPositions {
             };
             if let Some(reported) = reported {
                 // Trust the player's value unless it lags the clock we have
-                // measured from real elapsed playback. A backwards seek
-                // inside such a player cannot be distinguished from a stale
-                // report and is left on the clock; forward seeks are trusted.
+                // measured from real elapsed playback. A real backward seek
+                // makes the reporter jump back once, then it advances in step
+                // with wall time again: let that second sample re-anchor us,
+                // while a stuck or slower-than-real reporter never does.
                 let behind = same_track.is_some() && reported.saturating_add(1500) < position;
-                if !behind {
+                let moved_with_clock = same_track.is_some_and(|s| {
+                    let elapsed = now.saturating_duration_since(s.at).as_millis() as u64;
+                    let previous = s.last_reported;
+                    match previous {
+                        Some(p) => {
+                            let delta = reported.abs_diff(p);
+                            elapsed >= 1_000
+                                && elapsed <= 15_000
+                                && reported != p
+                                && delta >= elapsed * 3 / 4
+                                && delta <= elapsed * 5 / 4
+                        }
+                        None => false,
+                    }
+                });
+                if !behind || moved_with_clock {
                     position = reported;
                 }
             }
@@ -511,6 +532,7 @@ impl FallbackPositions {
                     position,
                     playing: p.playing,
                     at: now,
+                    last_reported: reported.or(same_track.and_then(|s| s.last_reported)),
                 },
             );
         }
@@ -1755,5 +1777,44 @@ mod tests {
         let mut t12 = [playing("NetEase", Some((180_000, 3_000)), true)];
         fallback.steady(&mut t12, start + Duration::from_secs(12));
         assert_eq!(t12[0].position, Some(12_000));
+    }
+
+    #[test]
+    fn fallback_position_recovers_from_a_real_backward_seek_after_one_confirmation() {
+        let mut fallback = FallbackPositions::default();
+        let start = Instant::now();
+        let mut first = [playing("Clip", Some((300_000, 120_000)), true)];
+        fallback.steady(&mut first, start);
+        assert_eq!(first[0].position, Some(120_000));
+
+        // The user seeks back to 30s. The first sample is indistinguishable
+        // from a stale report and keeps our clock (124s); last_reported records 30s.
+        let mut after_seek = [playing("Clip", Some((300_000, 30_000)), true)];
+        fallback.steady(&mut after_seek, start + Duration::from_secs(4));
+        assert_eq!(after_seek[0].position, Some(124_000));
+
+        // Four seconds later the reporter is still playing and has advanced
+        // by exactly the elapsed wall time. That confirms the seek: re-anchor.
+        let mut confirmed = [playing("Clip", Some((300_000, 34_000)), true)];
+        fallback.steady(&mut confirmed, start + Duration::from_secs(8));
+        assert_eq!(confirmed[0].position, Some(34_000));
+
+        let mut normal = [playing("Clip", Some((300_000, 38_000)), true)];
+        fallback.steady(&mut normal, start + Duration::from_secs(12));
+        assert_eq!(normal[0].position, Some(38_000));
+    }
+
+    #[test]
+    fn fallback_position_rejects_a_report_that_moves_only_part_of_real_time() {
+        let mut fallback = FallbackPositions::default();
+        let start = Instant::now();
+        let mut first = [playing("NetEase", Some((180_000, 10_000)), true)];
+        fallback.steady(&mut first, start);
+        let mut t4 = [playing("NetEase", Some((180_000, 12_000)), true)];
+        fallback.steady(&mut t4, start + Duration::from_secs(4));
+        assert_eq!(t4[0].position, Some(14_000));
+        let mut t8 = [playing("NetEase", Some((180_000, 14_000)), true)];
+        fallback.steady(&mut t8, start + Duration::from_secs(8));
+        assert_eq!(t8[0].position, Some(18_000));
     }
 }

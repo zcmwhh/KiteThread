@@ -613,10 +613,13 @@ private fun App(
     var remoteInitialGamepad by rememberSaveable { mutableStateOf(false) }
     var deckPcId by rememberSaveable { mutableStateOf<String?>(null) }
     var deskPcId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Home's currently selected PC, lifted so the landscape auto-Desk can prefer it.
+    var selectedPcId by rememberSaveable { mutableStateOf<String?>(null) }
     // Leaving the landscape Desk clock on purpose keeps it from popping back
     // up until the device has been back in portrait once.
     var landscapeDeskDismissed by rememberSaveable { mutableStateOf(false) }
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val autoDeskInLandscape by preferences.autoDeskInLandscape.collectAsStateWithLifecycle()
     LaunchedEffect(isLandscape) {
         landscapeDeskDismissed = landscapeDeskDismissedAfter(landscapeDeskDismissed, isLandscape, false)
     }
@@ -828,17 +831,23 @@ private fun App(
             desk = deskDevice?.id,
         ) ?: ScreenRoute.Main
     }
-    // Main + landscape opens the Desk clock automatically. The first online
-    // PC is the target (or the first PC when it is offline); a deliberate
-    // exit suppresses this for the rest of the landscape episode.
-    val autoDeskPcId = state.devices.firstOrNull { !it.isAndroid && it.online }?.id
-        ?: state.devices.firstOrNull { !it.isAndroid }?.id
-    LaunchedEffect(currentRoute, isLandscape, landscapeDeskDismissed, autoDeskPcId) {
+    // Main + landscape opens the Desk clock automatically. Home's selected PC comes
+    // first when it's a real (non-Android) PC; otherwise the first online PC, then the
+    // first PC of any state. A deliberate exit suppresses this for the rest of the
+    // landscape episode, and the user's switch can turn the whole thing off.
+    val autoDeskPcId = landscapeDeskTargetPcId(
+        selectedPcId = selectedPcId,
+        devices = state.devices.map {
+            LandscapeDeskCandidate(id = it.id, isAndroid = it.isAndroid, online = it.online)
+        },
+    )
+    LaunchedEffect(currentRoute, isLandscape, landscapeDeskDismissed, autoDeskPcId, autoDeskInLandscape) {
         if (shouldAutoEnterLandscapeDesk(
                 routeIsMain = currentRoute is ScreenRoute.Main,
                 isLandscape = isLandscape,
                 dismissedInLandscape = landscapeDeskDismissed,
                 targetPcExists = autoDeskPcId != null,
+                enabled = autoDeskInLandscape,
             )
         ) {
             deskPcId = autoDeskPcId
@@ -1466,6 +1475,7 @@ private fun App(
                                         highlightTarget = pendingHighlightTarget,
                                         onHighlightConsumed = { pendingHighlightTarget = null },
                                         onEditingChange = { homeEditing = it },
+                                        onActivePcChanged = { selectedPcId = it },
                                         onShowUndoSnackbar = showUndoSnackbar,
                                         // The clip notice floats just above the dock, and not under a snackbar (#1197).
                                         bottomInset = padding.calculateBottomPadding(),
@@ -1551,6 +1561,8 @@ private fun App(
                                     onSetQuietWhileUsingPc = preferences::updateQuietWhileUsingPc,
                                     hideFromRecents = hideFromRecents,
                                     onSetHideFromRecents = preferences::updateHideFromRecents,
+                                    autoDeskInLandscape = autoDeskInLandscape,
+                                    onSetAutoDeskInLandscape = preferences::updateAutoDeskInLandscape,
                                     backgroundServiceEnabled = backgroundServiceEnabled,
                                     onToggleBackgroundService = { enabled ->
                                         preferences.updateBackgroundServiceEnabled(enabled)

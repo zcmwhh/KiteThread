@@ -381,6 +381,15 @@ private fun ScreenPage(env: SettingsEnv) {
             )
         }
     }
+    SettingsGroup(stringResource(R.string.auto_desk_settings_group)) {
+        SwitchRow(
+            key = "screen.autoDesk",
+            title = stringResource(R.string.auto_desk_landscape_title),
+            hint = stringResource(R.string.auto_desk_landscape_hint),
+            checked = env.autoDeskInLandscape,
+            onCheckedChange = env.onSetAutoDeskInLandscape,
+        )
+    }
     SettingsGroup(stringResource(R.string.settings_group_phone_from_pc)) {
         val hideKeyboard by SoftKeyboardHider.enabled.collectAsStateWithLifecycle()
         SwitchRow(

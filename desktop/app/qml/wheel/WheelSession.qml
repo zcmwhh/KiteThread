@@ -39,6 +39,12 @@ QtObject {
     }
 
     // ---- Current phone (same row logic as App.qml/MainWindow) ----
+    // Read DeviceList.revision and AppController.currentDevice directly in each
+    // binding (not only through deviceRow), and fetch the row with
+    // deviceIdAt/deviceNameAt. roleAt() is not a notifying method: when the
+    // paired list is inserted/reordered under an unchanged currentDevice index,
+    // a binding that only read deviceRow would keep the OLD phone while the
+    // main window (which reads revision directly) already shows the new one.
     readonly property int deviceRow: {
         DeviceList.revision
         DeviceList.count
@@ -47,14 +53,20 @@ QtObject {
         return Math.min(Math.max(0, AppController.currentDevice), DeviceList.count - 1)
     }
     readonly property string deviceId: {
-        const row = deviceRow
-        if (row < 0) return ""
-        return String(DeviceList.roleAt(row, "deviceId") || "")
+        DeviceList.revision
+        DeviceList.count
+        if (DeviceList.count <= 0 || DeviceList.revision < 0)
+            return ""
+        const row = Math.min(Math.max(0, AppController.currentDevice), DeviceList.count - 1)
+        return String(DeviceList.deviceIdAt(row) || "")
     }
     readonly property string deviceName: {
-        const row = deviceRow
-        if (row < 0) return ""
-        return String(DeviceList.roleAt(row, "name") || "")
+        DeviceList.revision
+        DeviceList.count
+        if (DeviceList.count <= 0 || DeviceList.revision < 0)
+            return ""
+        const row = Math.min(Math.max(0, AppController.currentDevice), DeviceList.count - 1)
+        return String(DeviceList.deviceNameAt(row) || "")
     }
 
     Component.onCompleted: {

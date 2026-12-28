@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <!-- Settings: the switch that opens the Desk clock on its own when the phone is held in landscape. -->
+    <string name="auto_desk_settings_group">桌面时钟</string>
+    <string name="auto_desk_landscape_title">横屏自动进入桌面时钟</string>
+    <string name="auto_desk_landscape_hint">手机横屏时，自动进入所选电脑的桌面时钟。</string>
+</resources>

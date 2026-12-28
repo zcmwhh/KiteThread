@@ -35,10 +35,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.nectarlink.android.R
 import app.nectarlink.android.ui.theme.LocalReducedMotion
 
 /** A single key cap. [widthWeight] is its share of a row; it fills the row's height. */
@@ -144,8 +150,15 @@ private fun TabletKeyButton(
     val label = when (key.icon) {
         TabletKeyIcon.Backspace -> "⌫"
         TabletKeyIcon.Enter -> "⏎"
-        TabletKeyIcon.Space -> "空格"
-        TabletKeyIcon.Trackpad -> "触控板"
+        TabletKeyIcon.Space -> stringResource(R.string.tablet_key_space)
+        TabletKeyIcon.Trackpad -> stringResource(R.string.tablet_key_trackpad)
+        TabletKeyIcon.None -> key.label
+    }
+    val a11yLabel = when (key.icon) {
+        TabletKeyIcon.Backspace -> stringResource(R.string.tablet_key_backspace)
+        TabletKeyIcon.Enter -> stringResource(R.string.tablet_key_enter)
+        TabletKeyIcon.Space -> stringResource(R.string.tablet_key_space)
+        TabletKeyIcon.Trackpad -> stringResource(R.string.tablet_key_trackpad)
         TabletKeyIcon.None -> key.label
     }
     Box(
@@ -160,7 +173,12 @@ private fun TabletKeyButton(
                 if (key.kind == TabletKeyKind.Ghost) {
                     Modifier
                 } else {
-                    Modifier.pointerInput(key) {
+                    Modifier
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = a11yLabel
+                        }
+                        .pointerInput(key) {
                         detectTapGestures(
                             onPress = {
                                 pressed = true

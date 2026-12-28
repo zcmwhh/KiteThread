@@ -245,15 +245,6 @@ fun tabletSurroundRight(): List<TabletKey> = listOf(
     named("→", "right"),
 )
 
-/** One key's text, or a fallback for the icon keys. */
-fun TabletKey.displayText(): String = when (icon) {
-    TabletKeyIcon.Backspace -> "⌫"
-    TabletKeyIcon.Enter -> "⏎"
-    TabletKeyIcon.Space -> "空格"
-    TabletKeyIcon.Trackpad -> "触控板"
-    TabletKeyIcon.None -> label
-}
-
 /**
  * Tablet-mode settings that aren't in the shared [app.nectarlink.android.ui.Preferences]
  * (which still owns touchpad sensitivity). Kept in their own SharedPreferences file so the
@@ -481,4 +472,77 @@ object TabletMotion {
     /** How long the lyrics take to glide to the next line, ms (PadTrack: 0.8s). */
     const val LYRIC_SCROLL_MS = 800
 }
+
+/** Default thresholds for the "phone proportion" rule; tweak here if a device needs it. */
+const val TABLET_PHONE_MAX_ASPECT = 1.8f
+const val TABLET_PHONE_MIN_SIDE_DP = 600f
+
+/**
+ * Whether a screen should behave like a phone (touchpad-only, no keyboard shapes). True when the
+ * screen is much taller than wide (any orientation, 1.8+), or its shorter side is under 600dp.
+ * Uses dp measured in the current orientation, so portrait and landscape agree.
+ */
+fun isPhoneRatio(
+    widthDp: Float,
+    heightDp: Float,
+    maxAspect: Float = TABLET_PHONE_MAX_ASPECT,
+    minSideDp: Float = TABLET_PHONE_MIN_SIDE_DP,
+): Boolean {
+    val short = minOf(widthDp, heightDp)
+    val long = maxOf(widthDp, heightDp)
+    if (short <= 0f) return false
+    return long / short > maxAspect || short < minSideDp
+}
+
+/**
+ * Size knobs for the media capsule, adapted to the screen width so a phone's capsule stays compact
+ * and a tablet's stays generous. [compact] shrinks cover/fonts/paddings/radius/buttons.
+ */
+data class TabletCapsuleMetrics(
+    val compact: Boolean,
+    val coverDp: Float,
+    val expandedCoverDp: Float,
+    val titleSp: Float,
+    val padH: Float,
+    val padV: Float,
+    val expandedPadDp: Float,
+    val radiusDp: Float,
+    val expandedRadiusDp: Float,
+    val buttonDp: Float,
+    val stackGapDp: Float,
+)
+
+fun tabletCapsuleMetrics(widthDp: Float, phone: Boolean): TabletCapsuleMetrics {
+    val compact = phone || widthDp < 600f
+    return if (compact) {
+        TabletCapsuleMetrics(
+            compact = true,
+            coverDp = 26f,
+            expandedCoverDp = 44f,
+            titleSp = 12.5f,
+            padH = 8f,
+            padV = 5f,
+            expandedPadDp = 10f,
+            radiusDp = 20f,
+            expandedRadiusDp = 26f,
+            buttonDp = 26f,
+            stackGapDp = 4f,
+        )
+    } else {
+        TabletCapsuleMetrics(
+            compact = false,
+            coverDp = 30f,
+            expandedCoverDp = 52f,
+            titleSp = 13f,
+            padH = 10f,
+            padV = 7f,
+            expandedPadDp = 14f,
+            radiusDp = 23f,
+            expandedRadiusDp = 30f,
+            buttonDp = 28f,
+            stackGapDp = 8f,
+        )
+    }
+}
+
 

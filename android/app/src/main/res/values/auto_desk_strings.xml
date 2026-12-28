@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <!-- Settings: the switch that opens the Desk clock on its own when the phone is held in landscape. -->
+    <string name="auto_desk_settings_group">Desk clock</string>
+    <string name="auto_desk_landscape_title">Open the Desk clock in landscape</string>
+    <string name="auto_desk_landscape_hint">Opens the Desk clock of your selected PC when you turn the phone to landscape.</string>
+</resources>

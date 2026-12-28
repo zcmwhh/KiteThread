@@ -22,9 +22,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.nectarlink.android.R
 import kotlin.math.roundToInt
 
 /**
@@ -56,59 +58,60 @@ fun TabletSettingsSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("平板模式设置", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = onDismiss) { Text("完成", color = Color(0xFF6FE3A0)) }
+                Text(stringResource(R.string.tablet_settings_title), color = Color.White, style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.tablet_settings_done), color = Color(0xFF6FE3A0)) }
             }
 
-            SectionTitle("触控板")
+            SectionTitle(stringResource(R.string.tablet_settings_section_touchpad))
             SliderRow(
-                label = "灵敏度",
+                label = stringResource(R.string.tablet_settings_sensitivity),
                 value = sensitivity,
                 range = 0.4f..3.0f,
                 format = { String.format("%.1f", it) },
                 onChange = onSensitivity,
             )
             SliderRow(
-                label = "滚轮速度",
+                label = stringResource(R.string.tablet_settings_speed),
                 value = prefs.speed,
                 range = 0.4f..3.0f,
                 format = { String.format("%.1f", it) },
                 onChange = prefs::updateSpeed,
             )
-            SwitchRow("自然滚动（手指推内容）", prefs.naturalScroll, prefs::updateNaturalScroll)
-            SwitchRow("指针加速", prefs.pointerAccel, prefs::updatePointerAccel)
-            SwitchRow("按住拖动（按住 0.3 秒再移动）", prefs.holdDrag, prefs::updateHoldDrag)
+            SwitchRow(stringResource(R.string.tablet_settings_natural), prefs.naturalScroll, prefs::updateNaturalScroll)
+            SwitchRow(stringResource(R.string.tablet_settings_accel), prefs.pointerAccel, prefs::updatePointerAccel)
+            SwitchRow(stringResource(R.string.tablet_settings_hold_drag), prefs.holdDrag, prefs::updateHoldDrag)
 
-            SectionTitle("歌词与外观")
-            SwitchRow("滚动歌词", prefs.lyricsOn, prefs::updateLyricsOn)
-            SwitchRow("歌词居中", prefs.lyricsCentered, prefs::updateLyricsCentered)
-            SwitchRow("封面背景（模糊）", prefs.coverBackground, prefs::updateCoverBackground)
-            SwitchRow("黑色毛玻璃", prefs.glassDark, prefs::updateGlassDark)
+            SectionTitle(stringResource(R.string.tablet_settings_section_look))
+            SwitchRow(stringResource(R.string.tablet_settings_lyrics), prefs.lyricsOn, prefs::updateLyricsOn)
+            SwitchRow(stringResource(R.string.tablet_settings_lyrics_centered), prefs.lyricsCentered, prefs::updateLyricsCentered)
+            SwitchRow(stringResource(R.string.tablet_settings_cover_bg), prefs.coverBackground, prefs::updateCoverBackground)
+            SwitchRow(stringResource(R.string.tablet_settings_glass_dark), prefs.glassDark, prefs::updateGlassDark)
 
-            SectionTitle("歌词同步")
+            SectionTitle(stringResource(R.string.tablet_settings_section_sync))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 OutlinedButton(onClick = { prefs.updateLyricOffsetSeconds(prefs.lyricOffsetSeconds - 1f) }) {
-                    Text("−1 秒", color = Color.White)
+                    Text(stringResource(R.string.tablet_settings_offset_minus), color = Color.White)
                 }
                 Text(
-                    text = formatOffset(prefs.lyricOffsetSeconds),
+                    text = stringResource(R.string.tablet_settings_offset_value, formatOffsetValue(prefs.lyricOffsetSeconds)),
                     color = Color.White.copy(alpha = 0.8f),
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center,
                 )
                 OutlinedButton(onClick = { prefs.updateLyricOffsetSeconds(prefs.lyricOffsetSeconds + 1f) }) {
-                    Text("+1 秒", color = Color.White)
+                    Text(stringResource(R.string.tablet_settings_offset_plus), color = Color.White)
                 }
-                TextButton(onClick = { prefs.updateLyricOffsetSeconds(0f) }) { Text("清零", color = Color.White) }
+                TextButton(onClick = { prefs.updateLyricOffsetSeconds(0f) }) {
+                    Text(stringResource(R.string.tablet_settings_offset_reset), color = Color.White)
+                }
             }
 
             Text(
-                "触控板手势：单指移光标 · 轻点左键 · 双击后拖/按住拖 · " +
-                    "双指滚动与捏合缩放 · 双指轻点右键 · 三指轻点开始菜单 · 三指上下任务视图/显示桌面 · 三指左右切窗口",
+                stringResource(R.string.tablet_settings_gestures),
                 color = Color.White.copy(alpha = 0.45f),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 6.dp),
@@ -172,11 +175,12 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
     }
 }
 
-private fun formatOffset(seconds: Float): String {
+/** The signed lyric-offset number, without the unit (the resource supplies "s"/"秒"). */
+private fun formatOffsetValue(seconds: Float): String {
     val rounded = (seconds * 10f).roundToInt() / 10f
     return when {
-        rounded == 0f -> "0 秒"
-        rounded > 0f -> "+$rounded 秒"
-        else -> "$rounded 秒"
+        rounded == 0f -> "0"
+        rounded > 0f -> "+$rounded"
+        else -> "$rounded"
     }
 }

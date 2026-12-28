@@ -1,34 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import QtQuick.Dialogs
 import app.nectarlink
 
 // Wheel → Photos: the compact twin of pages/PhotosPage.qml.
 //
-// The first version keeps only what a flyout needs:
+// What this flyout offers:
 //   - album filter chips (All photos + every album);
-//   - a virtualized GridView of thumbnails (lazy `needThumb` / `dropThumb`,
-//     scrolls older pages in with `loadOlder`);
-//   - a full-size viewer with previous/next (arrow keys) and a Save to PC
-//     button (`saveItems` into the default Downloads\Nectarlink folder);
-//   - a small save-progress card.
-//   - drag a thumbnail out to any app that accepts file drops: a press-drag
-//     past the system start-drag distance calls `Photos.startDrag` (the same
-//     real OLE file drag the main Photos page uses). A plain click still opens
-//     the viewer; the mouse wheel still scrolls the grid. The full-size viewer
-//     can be dragged out too (while it isn't zoomed in).
+//   - local search over the already-loaded rows (file name + album name); there
+//     is no server-side search in the Photos bridge, so this filters the loaded
+//     rows and still pages older photos in with `loadOlder`;
+//   - a virtualized GridView with lazy `needThumb`/`dropThumb`;
+//   - multi-select (Photos.selectionLimit cap): Copy, Save, Save to…, Delete
+//     (with a second confirmation, since deleting reaches the phone's trash);
+//   - a full-size viewer (arrow keys / buttons) with Copy, Save, Save to…;
+//   - a save-progress card and a chosen save folder (Photos.saveFolder).
+//   - drag a thumbnail (or the open photo) out to any app that accepts file
+//     drops: a press-drag past the start-drag distance calls `Photos.startDrag`
+//     (the same real OLE file drag the main Photos page uses).
 //
-// It reuses the global `Photos` singleton exactly like the page. Two things
-// are kept and put back so opening the popup never leaves the main Photos page
-// changed:
-//   - the gallery device (`Photos.device`), reopened on close when it differed;
-//   - the selected album (`Photos.album`), reselected on close when it differed.
-// The grid deliberately does NOT call `Photos.setColumns()`: the column layout
-// is shared, mutable and has no getter, so touching it could not be undone.
-// Without it the popup just reuses whatever layout is loaded (all photos laid
-// out flat is the default), which is harmless — see the integration report.
+// It reuses the global `Photos` singleton exactly like the page. To avoid
+// leaving the main Photos page changed, on open it captures `Photos.device`
+// and `Photos.album` and puts them back on close. Selection, search and the
+// viewer are private to this popup; none of that is written back to the page.
+// The grid deliberately does NOT call `Photos.setColumns()` (a shared value
+// with no getter), so the page's day layout is untouched.
 //
-// Out of scope for this first version: deleting on the phone, multi-select,
-// copy to clipboard and the phone Files browser. Those stay in the main window.
+// Out of scope here: the phone Files browser and moving photos. Those stay in
+// the main window.
 Item {
     id: root
     property string deviceId: ""
@@ -37,6 +36,26 @@ Item {
     // The main page's gallery state, captured on open and restored on close.
     property string _restoreDevice: ""
     property string _restoreAlbum: ""
+
+    // Transient status line (copy/save/delete feedback).
+    property string hint: ""
+
+    // Multi-select, private to the popup.
+    property var selectedMap: ({})
+    property var selectedIds: []
+    property bool selectMode: false
+    property bool confirmDelete: false
+    readonly property int selectedCount: selectedIds.length
+    readonly property int selectionLimit: Photos.selectionLimit()
+    readonly property bool fileClipboard: Qt.platform.os === "windows"
+    readonly property bool singleSelectedIsVideo: selectedCount === 1
+        && String(selectedIds[0]).indexOf("video:") === 0
+    readonly property bool canCopySelection: !Photos.saving && selectedCount > 0
+        && (fileClipboard || (selectedCount === 1 && !singleSelectedIsVideo))
+
+    // Search (local, over loaded rows).
+    property string query: ""
+    readonly property bool searching: root.query.length > 0
 
     readonly property var albums: {
         try { return JSON.parse(Photos.albums) } catch (e) { return [] }
@@ -57,7 +76,10 @@ Item {
         && ["off", "unsupported", "offline", "failed"].includes(root.photoStatus)
     readonly property bool showEmpty: root.hasDevice && root.deviceLoaded
         && root.photoStatus === "ready" && Photos.count === 0
-    readonly property bool showGrid: root.hasDevice && root.deviceLoaded && Photos.count > 0
+    readonly property bool showNoMatches: root.hasDevice && root.deviceLoaded
+        && root.searching && root.searchResults.length === 0 && Photos.count > 0
+    readonly property bool showGrid: root.hasDevice && root.deviceLoaded
+        && (root.searching ? root.searchResults.length > 0 : Photos.count > 0)
 
     readonly property bool canTransfer: root.deviceLoaded && !Photos.saving
         && (Photos.status === "ready" || (Photos.status === "loading" && Photos.count > 0))
@@ -69,6 +91,46 @@ Item {
         } catch (e) { return null }
     }
     readonly property bool jobDone: root.download !== null && root.download.done === true
+
+    // Local search results: rows of the loaded Photos model whose file name or
+    // album name matches. Rebuilt with the model (revision) so thumbnails and
+    // freshly loaded older photos show up.
+    readonly property var searchResults: {
+        Photos.revision
+        Photos.count
+        root.albums
+        const q = root.query.toLowerCase()
+        if (q.length === 0)
+            return []
+        const albumNames = ({})
+        const al = root.albums
+        for (let i = 0; i < al.length; i++)
+            albumNames[String(al[i].id || "")] = String(al[i].name || "")
+        const out = []
+        for (let r = 0; r < Photos.count; r++) {
+            const id = Photos.idAt(r)
+            if (!id)
+                continue
+            let item = null
+            try { item = JSON.parse(Photos.itemAt(r)) } catch (e) { item = null }
+            if (!item)
+                continue
+            const name = String(item.name || "")
+            const albumName = albumNames[String(item.album || "")] || ""
+            const hay = (name + " " + albumName).toLowerCase()
+            if (hay.indexOf(q) < 0)
+                continue
+            out.push({
+                kind: "photo",
+                itemId: String(item.id || id),
+                thumb: String(item.thumb || ""),
+                fullUrl: String(item.fullUrl || ""),
+                isVideo: !!item.isVideo,
+                duration: Number(item.duration || 0)
+            })
+        }
+        return out
+    }
 
     // In-app viewer (-1 when closed). The row moves as photos load, so the id
     // is the anchor and viewerIndex is derived from it.
@@ -82,9 +144,12 @@ Item {
     }
     readonly property bool showingViewer: viewerIndex >= 0 && viewedItem !== null
 
+    // ---- Focus / viewer ----
     function takeInitialFocus() {
         if (root.viewerIndex >= 0)
             viewer.forceActiveFocus()
+        else if (root.hasDevice)
+            search.focusInput()
         else if (root.showGrid)
             grid.forceActiveFocus()
     }
@@ -96,29 +161,124 @@ Item {
             Qt.callLater(function () { grid.forceActiveFocus() })
     }
 
-    function openViewer(index) {
-        if (index < 0 || index >= Photos.count)
+    function openViewer(id) {
+        const key = String(id || "")
+        if (key.length === 0)
             return
-        root.viewerIndex = index
-        root.viewerId = Photos.idAt(index)
+        const row = Photos.rowOf(key)
+        if (row < 0)
+            return
+        root.viewerId = key
+        root.viewerIndex = row
         try {
-            const item = JSON.parse(Photos.itemAt(index))
+            const item = JSON.parse(Photos.itemAt(row))
             if (item && !item.isVideo)
                 Photos.ensureShown(item.id)
         } catch (e) {}
-        if (Photos.step(index, 6) < 0 && Photos.more)
+        if (Photos.step(row, 6) < 0 && Photos.more)
             Photos.loadOlder()
         viewer.forceActiveFocus()
+    }
+
+    function activatePhoto(id) {
+        if (root.selectMode)
+            root.toggleSelect(id)
+        else
+            root.openViewer(id)
     }
 
     function stepViewer(delta) {
         if (Photos.revision < 0 || root.viewerIndex < 0)
             return
         const next = Photos.step(root.viewerIndex, delta)
-        if (next >= 0)
-            root.openViewer(next)
-        else if (delta > 0 && Photos.more)
+        if (next >= 0) {
+            const id = Photos.idAt(next)
+            if (id.length > 0)
+                root.openViewer(id)
+        } else if (delta > 0 && Photos.more) {
             Photos.loadOlder()
+        }
+    }
+
+    // ---- Selection ----
+    function isSelected(id) { return !!root.selectedMap[id] }
+
+    function toggleSelect(id) {
+        const key = String(id || "")
+        if (key.length === 0)
+            return
+        const next = Object.assign({}, root.selectedMap)
+        if (next[key]) {
+            delete next[key]
+        } else {
+            if (root.selectedIds.length >= root.selectionLimit) {
+                root.hint = qsTr("最多只能选择 %1 项").arg(root.selectionLimit)
+                return
+            }
+            next[key] = true
+        }
+        root.selectedMap = next
+        root.selectedIds = Object.keys(next)
+        root.selectMode = true
+    }
+
+    function clearSelection() {
+        root.selectedMap = ({})
+        root.selectedIds = []
+        root.selectMode = false
+        root.confirmDelete = false
+    }
+
+    function selectAllVisible() {
+        const next = {}
+        let taken = 0
+        if (root.searching) {
+            const list = root.searchResults
+            for (let i = 0; i < list.length && taken < root.selectionLimit; i++) {
+                const id = list[i].itemId
+                if (id && !next[id]) { next[id] = true; taken++ }
+            }
+        } else {
+            for (let r = 0; r < Photos.count && taken < root.selectionLimit; r++) {
+                const id = Photos.idAt(r)
+                if (id && !next[id]) { next[id] = true; taken++ }
+            }
+        }
+        root.selectedMap = next
+        root.selectedIds = Object.keys(next)
+        root.selectMode = true
+    }
+
+    // ---- Copy / save / delete ----
+    function canCopyIds(ids) {
+        if (!ids || ids.length === 0 || Photos.saving)
+            return false
+        if (root.fileClipboard)
+            return root.canTransfer
+        return ids.length === 1 && String(ids[0]).indexOf("video:") !== 0
+    }
+
+    function copySelection() {
+        if (!root.canCopySelection)
+            return
+        Photos.copyItems(root.selectedIds.slice())
+        root.hint = qsTr("已复制到剪贴板")
+    }
+
+    function copyViewed() {
+        if (!root.viewedItem)
+            return
+        const id = root.viewedItem.id
+        if (!root.canCopyIds([id]))
+            return
+        Photos.copyItems([id])
+        root.hint = qsTr("已复制到剪贴板")
+    }
+
+    function saveSelection() {
+        if (root.selectedCount === 0 || !root.canTransfer)
+            return
+        Photos.saveItems(root.selectedIds.slice(), "")
     }
 
     function saveViewed() {
@@ -126,8 +286,35 @@ Item {
             Photos.saveItems([root.viewedItem.id], "")
     }
 
+    function openSaveTo(ids) {
+        const list = (ids || []).slice()
+        if (list.length === 0)
+            return
+        saveFolderDialog.pendingIds = list
+        saveFolderDialog.open()
+    }
+
+    function requestDelete() {
+        if (root.selectedCount === 0)
+            return
+        root.confirmDelete = true
+    }
+
+    function performDelete() {
+        const ids = root.selectedIds.slice()
+        if (ids.length === 0)
+            return
+        root.confirmDelete = false
+        Photos.deleteItems(ids)
+        root.clearSelection()
+        root.hint = qsTr("已请求删除 %1 项").arg(ids.length)
+    }
+
     function chooseAlbum(id) {
         root.closeViewer()
+        root.clearSelection()
+        if (search.text.length > 0)
+            search.clear()
         Photos.selectAlbum(String(id))
     }
 
@@ -152,9 +339,21 @@ Item {
     }
 
     onViewerIndexChanged: if (viewerIndex < 0 && viewerId.length > 0) viewerId = ""
+    onSelectedIdsChanged: confirmDelete = false
+    onQueryChanged: confirmDelete = false
+    onHintChanged: if (hint.length > 0) hintTimer.restart()
     onDeviceIdChanged: {
         root.viewerIndex = -1
         root.viewerId = ""
+        root.clearSelection()
+        if (search.text.length > 0)
+            search.clear()
+    }
+
+    Timer {
+        id: hintTimer
+        interval: 4000
+        onTriggered: root.hint = ""
     }
 
     Component.onCompleted: {
@@ -187,14 +386,14 @@ Item {
         body: qsTr("配对并连接手机后，即可在这里浏览照片。")
     }
 
-    // ---- Album chips + refresh ----
+    // ---- Search · select · refresh, album chips, save folder ----
     Column {
         id: topArea
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
         visible: root.hasDevice
-        spacing: 8
+        spacing: 6
 
         Row {
             id: toolbar
@@ -202,31 +401,27 @@ Item {
             height: 34
             spacing: 6
 
-            Flickable {
-                id: albumFlick
-                width: parent.width - refreshButton.width - parent.spacing
-                height: 32
-                contentWidth: chipRow.width
-                contentHeight: height
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                flickableDirection: Flickable.HorizontalFlick
+            WheelPopupSearch {
+                id: search
+                height: 34
+                width: parent.width - selectButton.width - refreshButton.width - parent.spacing * 2
+                placeholder: qsTr("搜索照片")
+                accessibleName: qsTr("按文件名或相册名搜索照片")
+                onTextChanged: root.query = search.text
+            }
 
-                Row {
-                    id: chipRow
-                    height: parent.height
-                    spacing: 6
-
-                    Repeater {
-                        model: root.albumOptions
-                        delegate: Chip {
-                            required property var modelData
-                            text: modelData.name
-                            interactive: true
-                            selected: String(Photos.album) === String(modelData.id)
-                            onClicked: root.chooseAlbum(modelData.id)
-                        }
-                    }
+            IconButton {
+                id: selectButton
+                width: 34
+                height: 34
+                iconPath: Icons.checkSquare
+                tonal: root.selectMode
+                label: root.selectMode ? qsTr("退出多选") : qsTr("多选")
+                onClicked: {
+                    if (root.selectMode)
+                        root.clearSelection()
+                    else
+                        root.selectMode = true
                 }
             }
 
@@ -239,6 +434,202 @@ Item {
                 enabled: Photos.status !== "loading"
                 opacity: enabled ? 1 : 0.4
                 onClicked: Photos.refresh()
+            }
+        }
+
+        Flickable {
+            id: albumFlick
+            width: parent.width
+            height: 32
+            contentWidth: chipRow.width
+            contentHeight: height
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            flickableDirection: Flickable.HorizontalFlick
+
+            Row {
+                id: chipRow
+                height: parent.height
+                spacing: 6
+
+                Repeater {
+                    model: root.albumOptions
+                    delegate: Chip {
+                        required property var modelData
+                        text: modelData.name
+                        interactive: true
+                        selected: String(Photos.album) === String(modelData.id)
+                        onClicked: root.chooseAlbum(modelData.id)
+                    }
+                }
+            }
+        }
+
+        // The folder the Save / Save to… actions write into.
+        Row {
+            width: parent.width
+            height: 16
+            spacing: 6
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                size: 12
+                name: Icons.folder
+                color: Theme.surfaceContentVariant
+            }
+            Txt {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - 18
+                role: "caption"
+                muted: true
+                elide: Text.ElideMiddle
+                text: qsTr("保存到 %1").arg(String(Photos.saveFolder || "").length > 0
+                    ? Photos.saveFolder : qsTr("默认文件夹"))
+            }
+        }
+
+        // Selection actions.
+        Rectangle {
+            id: selectionBar
+            width: parent.width
+            height: visible ? 34 : 0
+            visible: root.selectMode || root.selectedCount > 0
+            radius: Theme.radiusMd
+            color: Theme.graphite ? "transparent" : Theme.surfaceContainerHigh
+            border.width: Theme.graphite ? 1 : 0
+            border.color: Theme.outlineVariant
+
+            Row {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 4
+                spacing: 2
+
+                Txt {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - actionRow.width - 6
+                    role: "bodySmall"
+                    elide: Text.ElideRight
+                    text: root.selectedCount > 0
+                        ? qsTr("已选 %1 项").arg(root.selectedCount)
+                        : qsTr("点按照片选择")
+                }
+
+                Row {
+                    id: actionRow
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+
+                    IconButton {
+                        width: 30; height: 30; iconSize: 16
+                        iconPath: Icons.checkSquare
+                        label: qsTr("全选")
+                        enabled: Photos.count > 0
+                        opacity: enabled ? 1 : 0.4
+                        onClicked: root.selectAllVisible()
+                    }
+                    IconButton {
+                        width: 30; height: 30; iconSize: 16
+                        iconPath: Icons.copy
+                        label: qsTr("复制到剪贴板")
+                        enabled: root.canCopySelection
+                        opacity: enabled ? 1 : 0.4
+                        onClicked: root.copySelection()
+                    }
+                    IconButton {
+                        width: 30; height: 30; iconSize: 16
+                        iconPath: Icons.download
+                        label: qsTr("保存到电脑")
+                        enabled: root.selectedCount > 0 && root.canTransfer
+                        opacity: enabled ? 1 : 0.4
+                        onClicked: root.saveSelection()
+                    }
+                    IconButton {
+                        width: 30; height: 30; iconSize: 16
+                        iconPath: Icons.folder
+                        label: qsTr("保存到…")
+                        enabled: root.selectedCount > 0 && root.canTransfer
+                        opacity: enabled ? 1 : 0.4
+                        onClicked: root.openSaveTo(root.selectedIds)
+                    }
+                    IconButton {
+                        width: 30; height: 30; iconSize: 16
+                        iconPath: Icons.trash
+                        label: qsTr("删除（移到手机回收站）")
+                        enabled: root.selectedCount > 0
+                        opacity: enabled ? 1 : 0.4
+                        onClicked: root.requestDelete()
+                    }
+                    IconButton {
+                        width: 30; height: 30; iconSize: 16
+                        iconPath: Icons.close
+                        label: qsTr("退出多选")
+                        onClicked: root.clearSelection()
+                    }
+                }
+            }
+        }
+
+        // Second confirmation before deleting (reaches the phone's trash).
+        Rectangle {
+            id: confirmBar
+            width: parent.width
+            height: visible ? 34 : 0
+            visible: root.confirmDelete && root.selectedCount > 0
+            radius: Theme.radiusMd
+            color: Theme.graphite ? "transparent" : Theme.surfaceContainerHigh
+            border.width: Theme.graphite ? 1 : 0
+            border.color: Theme.outlineVariant
+
+            Row {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 4
+                spacing: 6
+
+                Txt {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - confirmButtons.width - 6
+                    role: "bodySmall"
+                    elide: Text.ElideRight
+                    text: qsTr("删除 %1 项？将移到手机的回收站。").arg(root.selectedCount)
+                }
+
+                Row {
+                    id: confirmButtons
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 4
+                    Button {
+                        variant: "text"; size: "sm"; text: qsTr("取消")
+                        onClicked: root.confirmDelete = false
+                    }
+                    Button {
+                        variant: "fill"; size: "sm"
+                        iconPath: Icons.trash
+                        text: qsTr("删除")
+                        onClicked: root.performDelete()
+                    }
+                }
+            }
+        }
+
+        // Transient feedback (copied / deleted / limit).
+        Rectangle {
+            width: parent.width
+            height: visible ? 26 : 0
+            visible: root.hint.length > 0
+            radius: Theme.radiusMd
+            color: Theme.graphite ? "transparent" : Theme.surfaceContainerHigh
+
+            Txt {
+                anchors.fill: parent
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                verticalAlignment: Text.AlignVCenter
+                role: "bodySmall"
+                elide: Text.ElideRight
+                text: root.hint
             }
         }
     }
@@ -283,6 +674,14 @@ Item {
             body: qsTr("这个相册是空的。")
         }
 
+        WheelPopupEmpty {
+            anchors.centerIn: parent
+            visible: root.showNoMatches
+            iconName: Icons.search
+            title: qsTr("没有匹配的照片")
+            body: qsTr("换个关键词试试；滚动可加载更旧的照片。")
+        }
+
         ScrollRail { flick: grid; visible: grid.visible }
 
         WheelScroll {
@@ -304,7 +703,7 @@ Item {
             readonly property int columns: Math.max(2, Math.floor((width - 4) / 150))
             cellWidth: Math.floor((width - 4) / columns)
             cellHeight: cellWidth
-            model: Photos
+            model: root.searching ? root.searchResults : Photos
 
             function maybeLoadOlder() {
                 if (!Photos.more || Photos.loadingOlder || count <= 0
@@ -476,7 +875,7 @@ Item {
                 id: viewerActions
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 4
+                spacing: 2
 
                 IconButton {
                     id: openButton
@@ -489,6 +888,30 @@ Item {
                     onClicked: if (root.viewedItem) Photos.openItem(root.viewedItem.id)
                 }
 
+                IconButton {
+                    id: copyButton
+                    width: 34
+                    height: 34
+                    visible: root.viewedItem !== null
+                    iconPath: Icons.copy
+                    label: qsTr("复制到剪贴板")
+                    enabled: root.viewedItem !== null && root.canCopyIds([root.viewedItem.id])
+                    opacity: enabled ? 1 : 0.4
+                    onClicked: root.copyViewed()
+                }
+
+                IconButton {
+                    id: saveToButton
+                    width: 34
+                    height: 34
+                    visible: root.viewedItem !== null
+                    iconPath: Icons.folder
+                    label: qsTr("保存到…")
+                    enabled: root.viewedItem !== null && root.canTransfer
+                    opacity: enabled ? 1 : 0.4
+                    onClicked: if (root.viewedItem) root.openSaveTo([root.viewedItem.id])
+                }
+
                 Button {
                     id: saveButton
                     anchors.verticalCenter: parent.verticalCenter
@@ -498,6 +921,7 @@ Item {
                     text: qsTr("保存")
                     busy: Photos.saving
                     enabled: root.canTransfer
+                    Accessible.description: qsTr("保存到 %1").arg(Photos.saveFolder)
                     onClicked: root.saveViewed()
                 }
             }
@@ -637,6 +1061,27 @@ Item {
         }
     }
 
+    // Native folder picker for "Save to…". Choosing a folder also remembers it
+    // as the default (Photos.chooseSaveFolder) and saves the pending items
+    // there. Closing it without choosing keeps the previous folder.
+    FolderDialog {
+        id: saveFolderDialog
+        property var pendingIds: []
+        title: qsTr("选择保存照片的文件夹")
+        onAccepted: {
+            const url = selectedFolder.toString()
+            Photos.chooseSaveFolder(url)
+            if (saveFolderDialog.pendingIds.length > 0) {
+                Photos.saveItems(saveFolderDialog.pendingIds, url)
+                root.hint = qsTr("保存到 %1").arg(url)
+            }
+            saveFolderDialog.pendingIds = []
+            if (root.selectMode)
+                root.clearSelection()
+        }
+        onRejected: saveFolderDialog.pendingIds = []
+    }
+
     // ---- "All photos" + every album, for the chip row ----
     readonly property var albumOptions: {
         const out = [{ id: "", name: qsTr("全部照片") }]
@@ -661,16 +1106,17 @@ Item {
 
         property string requestedThumbId: ""
         readonly property bool isPhoto: kind === "photo"
+        readonly property bool selected: cell.isPhoto && root.isSelected(cell.itemId)
 
         visible: isPhoto
         Accessible.ignored: !isPhoto
         Accessible.role: Accessible.Button
-        Accessible.name: qsTr("照片")
-        Accessible.onPressAction: if (cell.isPhoto) root.openViewer(cell.index)
+        Accessible.name: cell.selected ? qsTr("照片，已选择") : qsTr("照片")
+        Accessible.onPressAction: if (cell.isPhoto) root.activatePhoto(cell.itemId)
         activeFocusOnTab: isPhoto
-        Keys.onReturnPressed: if (cell.isPhoto) root.openViewer(cell.index)
-        Keys.onEnterPressed: if (cell.isPhoto) root.openViewer(cell.index)
-        Keys.onSpacePressed: if (cell.isPhoto) root.openViewer(cell.index)
+        Keys.onReturnPressed: if (cell.isPhoto) root.activatePhoto(cell.itemId)
+        Keys.onEnterPressed: if (cell.isPhoto) root.activatePhoto(cell.itemId)
+        Keys.onSpacePressed: if (cell.isPhoto) root.activatePhoto(cell.itemId)
 
         function checkThumb() {
             if (cell.thumb.length === 0 && cell.itemId.length > 0) {
@@ -705,8 +1151,9 @@ Item {
             anchors.margins: 3
             radius: Theme.radiusSm
             color: Theme.surfaceContainerHigh
-            border.width: Theme.focusVisible(cell) ? 2 : (Theme.graphite ? 1 : 0)
-            border.color: Theme.focusVisible(cell) ? Theme.primary : Theme.outlineVariant
+            border.width: cell.selected ? 3 : (Theme.focusVisible(cell) ? 2 : (Theme.graphite ? 1 : 0))
+            border.color: (cell.selected || Theme.focusVisible(cell))
+                ? Theme.primary : Theme.outlineVariant
             clip: true
 
             Icon {
@@ -731,7 +1178,8 @@ Item {
 
             Rectangle {
                 anchors.fill: parent
-                color: dragArea.containsMouse ? Qt.rgba(0, 0, 0, 0.12) : "transparent"
+                color: cell.selected ? Qt.rgba(Theme.primary.r, Theme.primary.g, Theme.primary.b, 0.18)
+                    : (dragArea.containsMouse ? Qt.rgba(0, 0, 0, 0.12) : "transparent")
             }
 
             Rectangle {
@@ -772,14 +1220,36 @@ Item {
                     text: root.formatVideoDuration(cell.duration)
                 }
             }
+
+            // Selection tick (visual only; input goes through dragArea below).
+            Rectangle {
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.topMargin: 5
+                anchors.rightMargin: 5
+                width: 22
+                height: 22
+                radius: 11
+                visible: cell.selected || root.selectMode
+                color: cell.selected ? Theme.primary : Qt.rgba(0, 0, 0, 0.42)
+                border.width: cell.selected ? 0 : 1.5
+                border.color: "#ffffff"
+                Icon {
+                    anchors.centerIn: parent
+                    visible: cell.selected
+                    size: 14
+                    name: Icons.check
+                    color: Theme.primaryContent
+                }
+            }
         }
 
-        // ---- Click to open, drag out to another app ----
+        // ---- Click to open/select, drag out to another app ----
         // Same real drag-out as the main Photos page: once the pointer moves
         // past the system's start-drag distance, hand the photo to
-        // `Photos.startDrag` (the Rust OLE file-drag helper) instead of opening
-        // the viewer. A mouse drags the photo out; a finger still scrolls the
-        // grid (same preventStealing rule as PhotosPage's tile, #587/#1143).
+        // `Photos.startDrag` (the Rust OLE file-drag helper). A mouse drags the
+        // photo out; a finger still scrolls the grid. In multi-select mode a
+        // click toggles selection and dragging a tile does not start a drag.
         MouseArea {
             id: dragArea
             anchors.fill: parent
@@ -794,11 +1264,11 @@ Item {
                 // A mouse drags; a finger still scrolls the grid.
                 preventStealing = ev.source === Qt.MouseEventNotSynthesized
                 // Get the full file before the nested OLE drag loop asks for it.
-                if (cell.isPhoto && !cell.isVideo && cell.fullUrl.length === 0)
+                if (!root.selectMode && cell.isPhoto && !cell.isVideo && cell.fullUrl.length === 0)
                     Photos.ensureFull(cell.itemId)
             }
             onPositionChanged: (ev) => {
-                if (!pressed || dragStarted || !cell.isPhoto || ev.buttons === 0)
+                if (root.selectMode || !pressed || dragStarted || !cell.isPhoto || ev.buttons === 0)
                     return
                 if (Math.hypot(ev.x - pressPos.x, ev.y - pressPos.y)
                         > Qt.styleHints.startDragDistance) {
@@ -813,7 +1283,7 @@ Item {
                 if (dragStarted)
                     return
                 if (cell.isPhoto)
-                    root.openViewer(cell.index)
+                    root.activatePhoto(cell.itemId)
             }
         }
     }

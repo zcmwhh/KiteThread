@@ -38,6 +38,11 @@ import app.nectarlink
 //
 // Sizes: popupWidth / popupHeight are the visible panel; shadowMargin is
 // extra transparent room around it for the drop shadow.
+//
+// Dragging: long-press (~350 ms) the header then drag moves the window; it is
+// clamped to the screen's available work area and the position is remembered
+// per module in wheel-settings.json (under "popupPositions"), so reopening a
+// module restores where it was left.
 // ---------------------------------------------------------------------------
 Window {
     id: win
@@ -68,6 +73,9 @@ Window {
     property bool _opening: true
     property bool _everActive: false
     property int _activationTries: 0
+    // True while the header long-press drag is moving the window; focus-loss
+    // close is suppressed during that time so it can't dismiss mid-drag.
+    property bool _dragging: false
 
     // The owner must release this window (destroy it) when this fires.
     signal closeRequested(string reason)
@@ -122,41 +130,142 @@ Window {
         Qt.callLater(() => { if (win) win._opening = false })
     }
 
-    function place() {
-        const screens = Qt.application.screens
-        let s = Screen
-        if (hasAnchor) {
-            for (let i = 0; i < screens.length; i++) {
-                const cand = screens[i]
-                if (anchorX >= cand.virtualX && anchorX < cand.virtualX + cand.width
-                        && anchorY >= cand.virtualY && anchorY < cand.virtualY + cand.height) {
-                    s = cand
-                    break
-                }
-            }
+    // ---- Screen clamping + per-module remembered position ----------------
+    //
+    // The window (which includes shadowMargin of transparent room around the
+    // visible panel) is kept inside the current screen's available work area,
+    // so it can never be dragged off-screen or under the task bar. Each
+    // module's last position is remembered in the existing wheel-settings.json
+    // store (AppController.wheelSettings/setWheelSettings).
+    function workArea(s) {
+        const scr = s || win.screen || Screen
+        // desktopAvailableWidth/Height exclude reserved areas (the task bar).
+        // Their origin is taken as the screen's virtual origin, which is exact
+        // for the default bottom/right task bar.
+        const aw = scr.desktopAvailableWidth
+        const ah = scr.desktopAvailableHeight
+        return {
+            x: scr.virtualX,
+            y: scr.virtualY,
+            w: (typeof aw === "number" && aw > 0) ? aw : scr.width,
+            h: (typeof ah === "number" && ah > 0) ? ah : scr.height
         }
-        const w = win.width
-        const h = win.height
+    }
+
+    function screenForPoint(px, py) {
+        const screens = Qt.application.screens
+        for (let i = 0; i < screens.length; i++) {
+            const s = screens[i]
+            if (px >= s.virtualX && px < s.virtualX + s.width
+                    && py >= s.virtualY && py < s.virtualY + s.height)
+                return s
+        }
+        return null
+    }
+
+    // Clamp a window top-left (px, py) into the work area of screen `s`.
+    function clampToScreen(px, py, s) {
+        const a = workArea(s)
+        const maxX = a.x + a.w - win.width
+        const maxY = a.y + a.h - win.height
+        return {
+            x: Math.round(Math.max(a.x, Math.min(maxX, px))),
+            y: Math.round(Math.max(a.y, Math.min(maxY, py)))
+        }
+    }
+
+    // Raw wheel-settings object (or null when unreadable); never throws.
+    function _wheelRoot() {
+        const raw = AppController.wheelSettings()
+        const text = String(raw == null ? "" : raw).replace(/^\uFEFF/, "").trim()
+        if (!text)
+            return null
+        try {
+            const parsed = JSON.parse(text)
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+                return parsed
+        } catch (e) {}
+        return null
+    }
+
+    function rememberedPosition(id) {
+        if (!id)
+            return null
+        const root = _wheelRoot()
+        const map = root ? root.popupPositions : null
+        const p = map && typeof map === "object" ? map[id] : null
+        if (p && typeof p.x === "number" && typeof p.y === "number"
+                && isFinite(p.x) && isFinite(p.y))
+            return { x: p.x, y: p.y }
+        return null
+    }
+
+    // Merge this window's current position into the shared settings object so
+    // the other keys (trigger key, pages, …) survive.
+    function savePosition() {
+        if (!win.moduleId)
+            return
+        const raw = AppController.wheelSettings()
+        const text = String(raw == null ? "" : raw).replace(/^\uFEFF/, "").trim()
+        let root = null
+        if (text) {
+            try {
+                const parsed = JSON.parse(text)
+                if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+                    root = parsed
+            } catch (e) {}
+            // A non-empty but unreadable file: don't clobber the user's wheel
+            // settings just to store a position.
+            if (!root)
+                return
+        } else {
+            // First run with no settings file yet: safe to create one.
+            root = {}
+        }
+        if (!root.popupPositions || typeof root.popupPositions !== "object"
+                || Array.isArray(root.popupPositions))
+            root.popupPositions = {}
+        root.popupPositions[win.moduleId] = { x: Math.round(win.x), y: Math.round(win.y) }
+        AppController.setWheelSettings(JSON.stringify(root))
+    }
+
+    function place() {
+        // A remembered position wins, clamped back onto a live screen (the
+        // monitor may have been removed or resized since it was saved).
+        const remembered = rememberedPosition(win.moduleId)
+        if (remembered) {
+            const target = screenForPoint(remembered.x + win.width / 2, remembered.y + win.height / 2)
+                || screenForPoint(anchorX, anchorY) || win.screen || Screen
+            const c = clampToScreen(remembered.x, remembered.y, target)
+            win.x = c.x
+            win.y = c.y
+            return
+        }
+
+        let s = null
+        if (hasAnchor)
+            s = screenForPoint(anchorX, anchorY)
+        if (!s)
+            s = win.screen || Screen
+        const a = workArea(s)
         const margin = 10
-        const left = s.virtualX
-        const top = s.virtualY
         let px
         let py
         if (hasAnchor) {
             // Prefer the right of the wheel / pointer, flip to the left when
             // there is no room; centre vertically on the anchor.
             px = anchorX + anchorGap
-            if (px + w > left + s.width - margin)
-                px = anchorX - anchorGap - w
-            py = anchorY - h / 2
+            if (px + win.width > a.x + a.w - margin)
+                px = anchorX - anchorGap - win.width
+            py = anchorY - win.height / 2
         } else {
-            px = left + Math.round((s.width - w) / 2)
-            py = top + Math.round((s.height - h) / 2)
+            px = a.x + Math.round((a.w - win.width) / 2)
+            py = a.y + Math.round((a.h - win.height) / 2)
         }
-        // Always keep the whole window on that screen (negative coordinates
-        // included, for monitors left of / above the primary one).
-        px = Math.max(left + margin, Math.min(left + s.width - margin - w, px))
-        py = Math.max(top + margin, Math.min(top + s.height - margin - h, py))
+        // Always keep the whole window in that screen's work area (negative
+        // coordinates included, for monitors left of / above the primary one).
+        px = Math.max(a.x + margin, Math.min(a.x + a.w - margin - win.width, px))
+        py = Math.max(a.y + margin, Math.min(a.y + a.h - margin - win.height, py))
         win.x = Math.round(px)
         win.y = Math.round(py)
     }
@@ -229,7 +338,8 @@ Window {
         id: blurTimer
         interval: 140
         onTriggered: {
-            if (!win.active && win._everActive && !win._closing && win.closeOnFocusLoss)
+            if (!win.active && win._everActive && !win._closing && win.closeOnFocusLoss
+                    && !win._dragging)
                 win.dismiss("focusLoss")
         }
     }
@@ -314,11 +424,12 @@ Window {
                 height: 58
 
                 // Long-press (~350 ms) on the empty header, then drag, moves the
-                // whole window. Declared first and at z:-1 so the badge, title
-                // and (crucially) the close button stay on top and win normal
-                // clicks. Short presses never start a drag. Only win.x / win.y
-                // change here — focus, closeOnFocusLoss and the close lifecycle
-                // are untouched, and a position change does not blur the window.
+                // whole window, clamped to the screen's work area. Declared
+                // first and at z:-1 so the badge, title and (crucially) the
+                // close button stay on top and win normal clicks. Short presses
+                // never start a drag. Only win.x / win.y change here — focus,
+                // closeOnFocusLoss and the close lifecycle are untouched, and a
+                // position change does not blur the window.
                 MouseArea {
                     id: headerDragArea
                     anchors.fill: parent
@@ -335,6 +446,7 @@ Window {
 
                     onPressed: (mouse) => {
                         headerDragArea.dragging = false
+                        win._dragging = false
                         headerDragArea.pressGlobal = headerDragArea.mapToGlobal(mouse.x, mouse.y)
                         headerDragArea.startWinX = win.x
                         headerDragArea.startWinY = win.y
@@ -345,18 +457,34 @@ Window {
                             return
                         // mapToGlobal gives the absolute cursor position, so the
                         // move stays stable even though the window moves under
-                        // the pointer (local mouse.x would feed back).
+                        // the pointer (local mouse.x would feed back). Clamp the
+                        // target into the work area of the screen under the
+                        // cursor, so dragging across monitors works and the
+                        // window never leaves the screen or covers the task bar.
                         const at = headerDragArea.mapToGlobal(mouse.x, mouse.y)
-                        win.x = Math.round(headerDragArea.startWinX + (at.x - headerDragArea.pressGlobal.x))
-                        win.y = Math.round(headerDragArea.startWinY + (at.y - headerDragArea.pressGlobal.y))
+                        const target = win.screenForPoint(at.x, at.y) || win.screen
+                        const c = win.clampToScreen(
+                            headerDragArea.startWinX + (at.x - headerDragArea.pressGlobal.x),
+                            headerDragArea.startWinY + (at.y - headerDragArea.pressGlobal.y),
+                            target)
+                        win.x = c.x
+                        win.y = c.y
                     }
                     onReleased: {
+                        const wasDragging = headerDragArea.dragging
                         headerLongPress.stop()
                         headerDragArea.dragging = false
+                        win._dragging = false
+                        if (wasDragging)
+                            win.savePosition()
                     }
                     onCanceled: {
+                        const wasDragging = headerDragArea.dragging
                         headerLongPress.stop()
                         headerDragArea.dragging = false
+                        win._dragging = false
+                        if (wasDragging)
+                            win.savePosition()
                     }
 
                     Timer {
@@ -372,6 +500,7 @@ Window {
                             headerDragArea.startWinY = win.y
                             headerDragArea.pressGlobal = headerDragArea.mapToGlobal(headerDragArea.mouseX, headerDragArea.mouseY)
                             headerDragArea.dragging = true
+                            win._dragging = true
                         }
                     }
                 }

@@ -19,6 +19,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -96,6 +100,10 @@ private fun NumpadKey(label: String, modifier: Modifier, onPress: (String) -> Un
             .clip(shape)
             .background(Color(0xFF141A22).copy(alpha = 0.55f))
             .border(1.dp, Color.White.copy(alpha = 0.10f), shape)
+            .semantics {
+                role = Role.Button
+                contentDescription = label
+            }
             .clickable { onPress(label) },
         contentAlignment = Alignment.Center,
     ) {

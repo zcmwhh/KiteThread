@@ -19,6 +19,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +30,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -48,14 +51,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.nectarlink.android.R
 import app.nectarlink.android.core.Core
 import app.nectarlink.android.core.CoreState
+import app.nectarlink.android.ui.icons.NectarIcons
 import app.nectarlink.android.ui.theme.LocalReducedMotion
 import app.nectarlink.core.MediaAction
 import kotlin.math.roundToInt
@@ -115,9 +122,10 @@ fun rememberTabletNowPlaying(core: Core, pcId: String): TabletNowPlaying? {
 }
 
 /**
- * PadTrack's "灵动岛" media capsule. Its width and corner radius animate between the compact and
- * expanded states (spring/tween, ~300 ms) and the two contents cross-fade, so the size change is a
- * real animation, not a hard swap. The caller owns [expanded], the target widths and visibility.
+ * PadTrack's "灵动岛" media capsule. Its width, corner radius and inner metrics animate between the
+ * compact and expanded states (~300 ms) and the two contents cross-fade. All icons are NectarLink
+ * vectors (never colour emoji). Tapping the capsule body toggles; the caller owns [expanded] and
+ * the target widths. [metrics] adapts the capsule's size to the screen.
  */
 @Composable
 fun TabletMediaCapsule(
@@ -128,6 +136,7 @@ fun TabletMediaCapsule(
     expanded: Boolean,
     collapsedWidth: Dp,
     expandedWidth: Dp,
+    metrics: TabletCapsuleMetrics,
     onToggleExpanded: () -> Unit,
     onHint: (String) -> Unit,
     onActivity: () -> Unit,
@@ -145,7 +154,7 @@ fun TabletMediaCapsule(
         label = "capsule_width",
     )
     val radius by animateDpAsState(
-        targetValue = if (expanded) 30.dp else 23.dp,
+        targetValue = if (expanded) metrics.expandedRadiusDp.dp else metrics.radiusDp.dp,
         animationSpec = tween(if (reducedMotion) 0 else TabletMotion.CAPSULE_MS),
         label = "capsule_radius",
     )
@@ -171,9 +180,9 @@ fun TabletMediaCapsule(
             label = "capsule_content",
         ) { exp ->
             if (exp) {
-                ExpandedBody(now, pcId, core, volume, muted, onHint, onActivity)
+                ExpandedBody(now, pcId, core, volume, muted, metrics, onHint, onActivity, onToggleExpanded)
             } else {
-                CollapsedBody(now, pcId, core, onActivity, onToggleExpanded)
+                CollapsedBody(now, pcId, core, metrics, onActivity, onToggleExpanded)
             }
         }
     }
@@ -184,6 +193,7 @@ private fun CollapsedBody(
     now: TabletNowPlaying,
     pcId: String,
     core: Core,
+    metrics: TabletCapsuleMetrics,
     onActivity: () -> Unit,
     onToggleExpanded: () -> Unit,
 ) {
@@ -191,14 +201,15 @@ private fun CollapsedBody(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onActivity(); onToggleExpanded() }
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(horizontal = metrics.padH.dp, vertical = metrics.padV.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (metrics.compact) 8.dp else 10.dp),
     ) {
-        Cover(now.artwork, 30.dp)
+        Cover(now.artwork, metrics.coverDp.dp)
         Text(
             text = now.title,
             style = MaterialTheme.typography.labelLarge,
+            fontSize = metrics.titleSp.sp,
             color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -207,6 +218,7 @@ private fun CollapsedBody(
         MusicWave(now.playing)
         PlayPauseButton(
             playing = now.playing,
+            buttonDp = metrics.buttonDp.dp,
             onClick = {
                 onActivity()
                 core.pcMedia.command(pcId, now.playerId, if (now.playing) MediaAction.PAUSE else MediaAction.PLAY)
@@ -222,17 +234,29 @@ private fun ExpandedBody(
     core: Core,
     volume: Int,
     muted: Boolean,
+    metrics: TabletCapsuleMetrics,
     onHint: (String) -> Unit,
     onActivity: () -> Unit,
+    onToggleExpanded: () -> Unit,
 ) {
-    Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+    val playlistHint = stringResource(R.string.tablet_media_playlist_soon)
+    val seekUnsupported = stringResource(R.string.tablet_media_seek_unsupported)
+    Column(
+        modifier = Modifier
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { onActivity(); onToggleExpanded() }
+            .padding(horizontal = metrics.expandedPadDp.dp, vertical = metrics.expandedPadDp.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Cover(now.artwork, 52.dp)
+            Cover(now.artwork, metrics.expandedCoverDp.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = now.title,
                     style = MaterialTheme.typography.titleMedium,
+                    fontSize = (metrics.titleSp + 2f).sp,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -246,7 +270,12 @@ private fun ExpandedBody(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                ProgressBar(now, canSeek = now.canSeek, onHint = onHint) { ms ->
+                ProgressBar(
+                    now = now,
+                    canSeek = now.canSeek,
+                    unsupportedMessage = seekUnsupported,
+                    onHint = onHint,
+                ) { ms ->
                     core.pcMedia.seek(pcId, now.playerId, ms)
                     onActivity()
                 }
@@ -258,20 +287,28 @@ private fun ExpandedBody(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            TransportButton("⏮", enabled = now.canPrevious) {
-                onActivity(); core.pcMedia.command(pcId, now.playerId, MediaAction.PREVIOUS)
-            }
-            Spacer(Modifier.width(16.dp))
-            PlayPauseButton(now.playing, large = true) {
+            TransportButton(
+                icon = NectarIcons.SkipPrevious,
+                label = stringResource(R.string.tablet_media_previous),
+                enabled = now.canPrevious,
+            ) { onActivity(); core.pcMedia.command(pcId, now.playerId, MediaAction.PREVIOUS) }
+            Spacer(Modifier.width(if (metrics.compact) 12.dp else 16.dp))
+            PlayPauseButton(now.playing, large = true, buttonDp = metrics.buttonDp.dp + 16.dp) {
                 onActivity()
                 core.pcMedia.command(pcId, now.playerId, if (now.playing) MediaAction.PAUSE else MediaAction.PLAY)
             }
-            Spacer(Modifier.width(16.dp))
-            TransportButton("⏭", enabled = now.canNext) {
-                onActivity(); core.pcMedia.command(pcId, now.playerId, MediaAction.NEXT)
-            }
+            Spacer(Modifier.width(if (metrics.compact) 12.dp else 16.dp))
+            TransportButton(
+                icon = NectarIcons.SkipNext,
+                label = stringResource(R.string.tablet_media_next),
+                enabled = now.canNext,
+            ) { onActivity(); core.pcMedia.command(pcId, now.playerId, MediaAction.NEXT) }
             Spacer(Modifier.width(8.dp))
-            TransportButton("☰", enabled = true) { onHint("歌单浏览将在后续阶段加入") }
+            TransportButton(
+                icon = NectarIcons.Music,
+                label = stringResource(R.string.tablet_media_playlist),
+                enabled = true,
+            ) { onHint(playlistHint) }
         }
         Spacer(Modifier.height(4.dp))
         VolumeRow(
@@ -282,7 +319,7 @@ private fun ExpandedBody(
         )
         Spacer(Modifier.height(2.dp))
         Text(
-            text = "点空白处收起",
+            text = stringResource(R.string.tablet_media_collapse_hint),
             style = MaterialTheme.typography.labelSmall,
             color = Color.White.copy(alpha = 0.35f),
             fontSize = 9.sp,
@@ -307,7 +344,12 @@ private fun Cover(bitmap: android.graphics.Bitmap?, size: Dp) {
                 modifier = Modifier.size(size).clip(RoundedCornerShape(8.dp)),
             )
         } else {
-            Text("♪", color = Color.White.copy(alpha = 0.6f), fontSize = (size.value * 0.4f).sp)
+            Icon(
+                painter = painterResource(NectarIcons.Music),
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.6f),
+                modifier = Modifier.size(size * 0.5f),
+            )
         }
     }
 }
@@ -344,31 +386,43 @@ private fun MusicWave(playing: Boolean) {
 }
 
 @Composable
-private fun PlayPauseButton(playing: Boolean, large: Boolean = false, onClick: () -> Unit) {
-    val size = if (large) 44.dp else 28.dp
+private fun PlayPauseButton(
+    playing: Boolean,
+    large: Boolean = false,
+    buttonDp: Dp,
+    onClick: () -> Unit,
+) {
+    val label = stringResource(if (playing) R.string.tablet_media_pause else R.string.tablet_media_play)
     Box(
         modifier = Modifier
-            .size(size)
-            .clip(RoundedCornerShape(50))
+            .size(buttonDp)
+            .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.12f))
             .clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = if (playing) "⏸" else "▶",
-            color = Color.White,
-            fontSize = (if (large) 20 else 13).sp,
+        Icon(
+            painter = painterResource(if (playing) NectarIcons.Pause else NectarIcons.Play),
+            contentDescription = label,
+            tint = Color.White,
+            modifier = Modifier.size(if (large) 22.dp else 15.dp),
         )
     }
 }
 
 @Composable
-private fun TransportButton(label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun TransportButton(
+    icon: Int,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
     IconButton(onClick = { if (enabled) onClick() }, enabled = enabled) {
-        Text(
-            text = label,
-            color = if (enabled) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.25f),
-            fontSize = 16.sp,
+        Icon(
+            painter = painterResource(icon),
+            contentDescription = label,
+            tint = if (enabled) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.25f),
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -377,6 +431,7 @@ private fun TransportButton(label: String, enabled: Boolean, onClick: () -> Unit
 private fun ProgressBar(
     now: TabletNowPlaying,
     canSeek: Boolean,
+    unsupportedMessage: String,
     onHint: (String) -> Unit,
     onSeek: (Long) -> Unit,
 ) {
@@ -391,7 +446,7 @@ private fun ProgressBar(
                 val target = dragging
                 dragging = null
                 if (canSeek && target != null && target > 0f) onSeek(target.toLong())
-                if (!canSeek) onHint("这个播放器不支持拖动进度")
+                if (!canSeek) onHint(unsupportedMessage)
             },
             enabled = canSeek && duration > 0L,
             modifier = Modifier.fillMaxWidth().height(24.dp),
@@ -412,6 +467,7 @@ private fun VolumeRow(
 ) {
     var dragging by remember { mutableFloatStateOf(Float.NaN) }
     val shown = if (!dragging.isNaN()) dragging else volume.toFloat()
+    val muteLabel = stringResource(if (muted) R.string.tablet_media_unmute else R.string.tablet_media_mute)
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -420,11 +476,16 @@ private fun VolumeRow(
         Box(
             modifier = Modifier
                 .size(26.dp)
-                .clip(RoundedCornerShape(50))
+                .clip(CircleShape)
                 .clickable { onToggleMute() },
             contentAlignment = Alignment.Center,
         ) {
-            Text(text = if (muted) "🔇" else "🔊", fontSize = 13.sp)
+            Icon(
+                painter = painterResource(if (muted) NectarIcons.SoundOff else NectarIcons.Speaker),
+                contentDescription = muteLabel,
+                tint = if (muted) Color(0xFFFFB044) else Color.White.copy(alpha = 0.8f),
+                modifier = Modifier.size(18.dp),
+            )
         }
         Slider(
             value = shown.coerceIn(0f, 100f),
@@ -438,7 +499,7 @@ private fun VolumeRow(
             modifier = Modifier.weight(1f).height(24.dp),
         )
         Text(
-            text = if (muted) "静音" else "${shown.roundToInt()}%",
+            text = if (muted) "—" else "${shown.roundToInt()}%",
             color = Color.White.copy(alpha = 0.6f),
             fontSize = 10.sp,
             modifier = Modifier.width(38.dp),
