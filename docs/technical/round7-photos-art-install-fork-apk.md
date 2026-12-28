@@ -53,8 +53,10 @@
   `fork-release/android/Nectarlink-<version>-release-arm64.apk`）复制到
   `Nectarlink/fork-phone-app/`，NSIS 安装包随之携带。本轮实际打包的
   `fork-release/Nectarlink` 与 `C:\Program Files\Nectarlink\fork-phone-app\`
-  均存在 `Nectarlink-0.1.7-release-arm64.apk`，其 SHA-256 与 signed release
-  APK 一致（C025…3AA8）。
+  均存在 `Nectarlink-0.1.7-release-arm64.apk`。最终在移除平板模式后重新签名的
+  signed release APK 为 37,060,999 字节、SHA-256
+  `926E312CDBE0CF50BF477517E120177B8DAAAE7AF77DA95135FB326D27516096`（不含
+  平板模式；安装后的内置 APK 与便携包均为此哈希）。
 - 说明：K80 上已有上游签名正式版时，我们的 signed release 仍是不同证书，
   直接覆盖会签名冲突；沿用页面既有的“替换”流程（可能需卸载旧版并丢数据），
   不会自动卸载。没有在页面实际点击安装（当前 PC 与手机连接未建立）。
@@ -64,9 +66,10 @@
 - PC exe：78,841,856 字节，SHA-256
   `C41AE78BAFDAEED3B437ED4E9019A0997ABFB13DA82E1052CE6A649D8C007407`
   （已安装并启动，PID 17060，便携包同步；含内置 fork APK，157→192.3 MB stage）。
-- PC 安装包：52,946,998 字节，SHA-256
-  `A463E0BCC19ACB1731867FAA0CACCD49D4CE672A7E05E70DA2221DC18C6350DB`
-  （`dist/Nectarlink-0.1.7-x64-setup.exe`；因内置 signed release APK 而增大）。
+- PC 安装包：48,070,347 字节，SHA-256
+  `63C4EAE982B8AC5CE69DC846C6E996ECC009D13B348A4495AE95703F51072928`
+  （`dist/Nectarlink-0.1.7-x64-setup.exe`；因内置 signed release APK 而增大；
+  `-SkipBuild` 重打包后的最终安装版，含平板模式移除后的新 release APK）。
 - 照片/封面/安装源改动编译通过，PC package PACKAGE_EXIT=0；media tests 最终
   **22 passed; 0 failed**（`D:\hbrelease\media-tests.log`），包括滞后旧缩略图
   拒绝、同 album 共享封面、首次延迟读取等；`phone_install` 的旧 feed 测试已删除，

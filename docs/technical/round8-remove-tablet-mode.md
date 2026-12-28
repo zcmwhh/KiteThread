@@ -47,6 +47,11 @@
 
 - 平板模式相关代码已全部删除，无法恢复；若以后需要只能从历史提交
   `ba5ebaa` 之前找回。
-- 未更新 Android 版本号/签名 release APK（本轮只交付 debug 安装包；signed
-  release 仍停留在上一轮 ba5ebaa 构建，不含平板删除，如需重新签名 release
-  可运行构建脚本）。
+- Android 版本号未变（0.1.7）；在删除平板模式后已重新构建并签名 release APK：
+  37,060,999 字节，SHA-256
+  `926E312CDBE0CF50BF477517E120177B8DAAAE7AF77DA95135FB326D27516096`，
+  已通过 apksigner（v2）验证，无 `tablet_key_space` 字符串；已归档到
+  `fork-release/android/Nectarlink-0.1.7-release-arm64.apk`，并重打包进最终 PC
+  安装包（48,070,347 字节，SHA-256 `63C4EAE9…072928`）与
+  `C:\Program Files\Nectarlink\fork-phone-app\`。该 release 只做了签名/内容
+  哈希检查，未安装到手机（与 K80 已装正式版签名不同）。
