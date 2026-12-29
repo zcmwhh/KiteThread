@@ -1473,6 +1473,7 @@
     <string name="desk_show_lyrics_translation">歌词翻译</string>
     <string name="desk_lyrics_loading">正在加载歌词…</string>
     <string name="desk_lyrics_empty">这首歌暂无歌词</string>
+    <string name="desk_lyrics_intro">前奏</string>
     <string name="desk_show_battery">电量</string>
     <string name="desk_leave">退出</string>
     <string name="desk_remote">远程控制</string>

@@ -6,6 +6,7 @@ import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -26,9 +27,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -50,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -81,6 +86,7 @@ import app.nectarlink.android.media.lyrics.LyricsRepository
 import app.nectarlink.android.media.lyrics.lyricLineIndex
 import app.nectarlink.android.media.lyrics.lyricPositionMs
 import kotlin.math.abs
+import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -326,6 +332,11 @@ internal fun DeskLyricsOverlay(
                     DeskLyricLines(
                         lines = lines,
                         activeIndex = activeIndex,
+                        intro = lyricIntroProgress(
+                            lines = lines,
+                            positionMs = positionMs.longValue,
+                            durationMs = player?.player?.duration?.toLong(),
+                        ),
                         showTranslation = showTranslation,
                         reduced = reduced,
                         modifier = Modifier.fillMaxSize(),
@@ -335,6 +346,41 @@ internal fun DeskLyricsOverlay(
         }
     }
 }
+
+/** How far the song is through its intro, up to the first lyric timestamp. */
+internal data class LyricIntroProgress(
+    val endMs: Long,
+    val positionMs: Long,
+) {
+    val remainingMs: Long get() = (endMs - positionMs).coerceAtLeast(0L)
+    val fraction: Float
+        get() = if (endMs <= 0L) 0f else (positionMs.toDouble() / endMs.toDouble()).toFloat().coerceIn(0f, 1f)
+}
+
+/**
+ * The intro progress while the current position is before the first lyric.
+ * No lyrics, a first line at/after the current position, or missing/zero
+ * duration and an invalid position mean there is nothing to show.
+ */
+internal fun lyricIntroProgress(
+    lines: List<LyricLine>,
+    positionMs: Long,
+    durationMs: Long? = null,
+): LyricIntroProgress? {
+    val first = lines.firstOrNull() ?: return null
+    if (positionMs < 0L) return null
+    if (durationMs != null && (durationMs <= 0L || positionMs > durationMs || first.timeMs > durationMs)) return null
+    if (first.timeMs <= 0L || positionMs >= first.timeMs) return null
+    return LyricIntroProgress(endMs = first.timeMs, positionMs = positionMs)
+}
+
+/** Countdown shown beside the intro label, rounded up so it never reads 0:00 before the first line. */
+internal fun introCountdown(remainingMs: Long): String {
+    val totalSeconds = ((remainingMs.coerceAtLeast(0L) + 999L) / 1000L).coerceAtMost(INT_MAX_SECONDS.toLong()).toInt()
+    return String.format(Locale.ROOT, "%d:%02d", totalSeconds / 60, totalSeconds % 60)
+}
+
+private const val INT_MAX_SECONDS = 359_999
 
 /** The current position for [player], using its last snapshot plus elapsed play time. */
 internal fun currentLyricPosition(player: PcMedia.Player?, nowElapsedMs: Long): Long {
@@ -384,12 +430,17 @@ private fun HeaderMarquee(
 private fun DeskLyricLines(
     lines: List<LyricLine>,
     activeIndex: Int,
+    intro: LyricIntroProgress?,
     showTranslation: Boolean,
     reduced: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
     val heights = remember(lines) { mutableStateMapOf<Int, Int>() }
+    // Item 0 and lines.last + 2 are spacers so the first and last lines can
+    // still be centered, exactly like PadTrack's real-height offsetTop trick.
+    // Item 1 is the intro progress, kept at zero height after the first line.
+    val lyricBase = 2
 
     LaunchedEffect(lines, listState) {
         snapshotFlow {
@@ -402,10 +453,9 @@ private fun DeskLyricLines(
     BoxWithConstraints(modifier) {
         val halfViewport: Dp = maxHeight / 2
         val viewportKey = maxHeight
-        // Item 0 and lines.last + 1 are spacers so the first and last lines can
-        // still be centered, exactly like PadTrack's real-height offsetTop trick.
-        val targetItem = activeIndex.coerceAtLeast(0).coerceAtMost(lines.lastIndex) + 1
-        LaunchedEffect(lines, activeIndex, showTranslation, reduced, viewportKey, listState) {
+        val introShown = intro != null
+        val targetItem = if (introShown) 1 else activeIndex.coerceAtLeast(0).coerceAtMost(lines.lastIndex) + lyricBase
+        LaunchedEffect(lines, activeIndex, introShown, showTranslation, reduced, viewportKey, listState) {
             val viewport = snapshotFlow {
                 val info = listState.layoutInfo
                 info.viewportEndOffset - info.viewportStartOffset
@@ -458,6 +508,15 @@ private fun DeskLyricLines(
                 },
         ) {
             item(key = "desk-lyrics-top") { Spacer(Modifier.height(halfViewport)) }
+            item(key = "desk-lyrics-intro") {
+                intro?.let {
+                    LyricIntroIndicator(
+                        intro = it,
+                        reduced = reduced,
+                        modifier = Modifier.onSizeChanged { height -> heights[1] = height.height },
+                    )
+                }
+            }
             itemsIndexed(lines, key = { index, _ -> "desk-lyric-$index" }) { index, line ->
                 LyricLineText(
                     text = line.text,
@@ -465,10 +524,68 @@ private fun DeskLyricLines(
                     showTranslation = showTranslation,
                     active = index == activeIndex,
                     reduced = reduced,
-                    modifier = Modifier.onSizeChanged { height -> heights[index + 1] = height.height },
+                    modifier = Modifier.onSizeChanged { height -> heights[index + lyricBase] = height.height },
                 )
             }
             item(key = "desk-lyrics-bottom") { Spacer(Modifier.height(halfViewport)) }
+        }
+    }
+}
+
+@Composable
+private fun LyricIntroIndicator(
+    intro: LyricIntroProgress,
+    reduced: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val look = LocalDeskLook.current
+    val fraction by animateFloatAsState(
+        targetValue = intro.fraction,
+        animationSpec = tween(if (reduced) 0 else 160, easing = LinearEasing),
+        label = "deskIntroProgress",
+    )
+    Column(
+        modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.desk_lyrics_intro),
+                color = Color(0xFFB9C7D8),
+                style = TextStyle(
+                    fontFamily = look.fonts.sans,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 2.sp,
+                ),
+            )
+            Text(
+                text = introCountdown(intro.remainingMs),
+                color = Color(0xFFEAF3FF).copy(alpha = 0.9f),
+                style = TextStyle(
+                    fontFamily = look.fonts.sans,
+                    fontSize = 13.sp,
+                    fontFeatureSettings = "tnum",
+                ),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .width(124.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color.White.copy(alpha = 0.16f)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                    .background(Color(0xFFEAF3FF).copy(alpha = 0.86f)),
+            )
         }
     }
 }
