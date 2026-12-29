@@ -91,4 +91,12 @@ class DeskIntroProgressTest {
         assertTrue(INTRO_FADE_OUT_MS in 400..600)
         assertTrue(INTRO_EXIT_SCALE in 0.7f..0.9f)
     }
+
+    @Test
+    fun introDotSizeIsTheMeanAreaOfTheFirstAndPreviousSizes() {
+        // Diameter of equal area between the first 9dp and previous 19sp dots.
+        val expected = kotlin.math.sqrt((19f * 19f + 9f * 9f) / 2f)
+        assertEquals(expected, LYRIC_INTRO_DOT_SIZE.value, 0.02f)
+        assertEquals(19f, LYRIC_FONT_SIZE.value, 0f)
+    }
 }

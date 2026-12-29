@@ -377,6 +377,11 @@ internal fun lyricIntroProgress(
 internal const val INTRO_DOT_COUNT = 6
 /** Shared by the lyric lines and the intro dots so a dot is exactly one character tall. */
 internal val LYRIC_FONT_SIZE = 19.sp
+/**
+ * Mean-area compromise between the first 9dp dots and the 19sp "same as
+ * lyrics" dots: sqrt((19² + 9²) / 2) ≈ 14.87 (evaluated at fontScale 1).
+ */
+internal val LYRIC_INTRO_DOT_SIZE = 14.87.sp
 /** The intro row keeps this height after the dots leave, so centering never jumps. */
 private val INTRO_ROW_HEIGHT = 56.dp
 internal const val INTRO_ENTRANCE_MS = 260
@@ -588,7 +593,7 @@ private fun LyricIntroIndicator(
     reduced: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val dotSize = with(LocalDensity.current) { LYRIC_FONT_SIZE.toDp() }
+    val dotSize = with(LocalDensity.current) { LYRIC_INTRO_DOT_SIZE.toDp() }
     val fraction by animateFloatAsState(
         targetValue = intro.fraction,
         animationSpec = tween(if (reduced) 0 else 160, easing = LinearEasing),
