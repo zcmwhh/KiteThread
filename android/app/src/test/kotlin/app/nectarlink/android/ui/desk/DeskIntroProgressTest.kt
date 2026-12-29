@@ -5,6 +5,7 @@ import app.nectarlink.android.media.lyrics.LyricLine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeskIntroProgressTest {
@@ -63,13 +64,24 @@ class DeskIntroProgressTest {
     }
 
     @Test
-    fun countdownRoundsUpAndIsStableForLongDurations() {
-        assertEquals("0:01", introCountdown(1))
-        assertEquals("0:01", introCountdown(1_000))
-        assertEquals("0:02", introCountdown(1_001))
-        assertEquals("0:12", introCountdown(11_001))
-        assertEquals("1:05", introCountdown(65_000))
-        assertEquals("0:00", introCountdown(0))
-        assertEquals("0:00", introCountdown(-100))
+    fun introDotsStartFullAndDisappearFromRightToLeft() {
+        val atStart = (0 until INTRO_DOT_COUNT).map { introDotVisibility(0f, it) }
+        assertEquals(List(INTRO_DOT_COUNT) { 1f }, atStart)
+
+        // 0.25 of the intro: rightmost dot is gone, its left neighbour is half way.
+        val quarter = (0 until INTRO_DOT_COUNT).map { introDotVisibility(0.25f, it) }
+        assertEquals(listOf(1f, 1f, 1f, 1f, 0.5f, 0f), quarter)
+
+        // Halfway: only the three left dots remain.
+        val half = (0 until INTRO_DOT_COUNT).map { introDotVisibility(0.5f, it) }
+        assertEquals(listOf(1f, 1f, 1f, 0f, 0f, 0f), half)
+
+        assertTrue((0 until INTRO_DOT_COUNT).all { introDotVisibility(1f, it) == 0f })
+        // Fraction is clamped; an earlier/later position cannot un-hide a dot.
+        assertTrue((0 until INTRO_DOT_COUNT).all { introDotVisibility(-0.5f, it) == 1f })
+        assertTrue((0 until INTRO_DOT_COUNT).all { introDotVisibility(2f, it) == 0f })
+        assertEquals(0f, introDotVisibility(0.1f, -1), 0f)
+        assertEquals(0f, introDotVisibility(0.1f, INTRO_DOT_COUNT), 0f)
+        assertEquals(0f, introDotVisibility(0.1f, 0, count = 0), 0f)
     }
 }

@@ -27,12 +27,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -54,7 +53,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -86,7 +84,6 @@ import app.nectarlink.android.media.lyrics.LyricsRepository
 import app.nectarlink.android.media.lyrics.lyricLineIndex
 import app.nectarlink.android.media.lyrics.lyricPositionMs
 import kotlin.math.abs
-import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -374,13 +371,24 @@ internal fun lyricIntroProgress(
     return LyricIntroProgress(endMs = first.timeMs, positionMs = positionMs)
 }
 
-/** Countdown shown beside the intro label, rounded up so it never reads 0:00 before the first line. */
-internal fun introCountdown(remainingMs: Long): String {
-    val totalSeconds = ((remainingMs.coerceAtLeast(0L) + 999L) / 1000L).coerceAtMost(INT_MAX_SECONDS.toLong()).toInt()
-    return String.format(Locale.ROOT, "%d:%02d", totalSeconds / 60, totalSeconds % 60)
-}
+/** How many small dots stand for the intro; each one disappears over its share of the intro. */
+internal const val INTRO_DOT_COUNT = 6
 
-private const val INT_MAX_SECONDS = 359_999
+/**
+ * Visibility of dot [index] at [fraction] through the intro (0..1). The dots
+ * start full and disappear one by one from right to left as the intro
+ * advances (rightmost first), each fading/shrinking smoothly across its turn.
+ */
+internal fun introDotVisibility(fraction: Float, index: Int, count: Int = INTRO_DOT_COUNT): Float {
+    if (count <= 0 || index !in 0 until count) return 0f
+    val scaled = fraction.coerceIn(0f, 1f) * count
+    val slot = count - 1 - index
+    return when {
+        scaled <= slot -> 1f
+        scaled >= slot + 1 -> 0f
+        else -> (slot + 1 - scaled).coerceIn(0f, 1f)
+    }
+}
 
 /** The current position for [player], using its last snapshot plus elapsed play time. */
 internal fun currentLyricPosition(player: PcMedia.Player?, nowElapsedMs: Long): Long {
@@ -538,53 +546,27 @@ private fun LyricIntroIndicator(
     reduced: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val look = LocalDeskLook.current
     val fraction by animateFloatAsState(
         targetValue = intro.fraction,
         animationSpec = tween(if (reduced) 0 else 160, easing = LinearEasing),
         label = "deskIntroProgress",
     )
-    Column(
+    Row(
         modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.desk_lyrics_intro),
-                color = Color(0xFFB9C7D8),
-                style = TextStyle(
-                    fontFamily = look.fonts.sans,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    letterSpacing = 2.sp,
-                ),
-            )
-            Text(
-                text = introCountdown(intro.remainingMs),
-                color = Color(0xFFEAF3FF).copy(alpha = 0.9f),
-                style = TextStyle(
-                    fontFamily = look.fonts.sans,
-                    fontSize = 13.sp,
-                    fontFeatureSettings = "tnum",
-                ),
-            )
-        }
-        Box(
-            modifier = Modifier
-                .width(124.dp)
-                .height(3.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(Color.White.copy(alpha = 0.16f)),
-        ) {
+        for (index in 0 until INTRO_DOT_COUNT) {
+            val visibility = introDotVisibility(fraction, index)
             Box(
                 modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                    .background(Color(0xFFEAF3FF).copy(alpha = 0.86f)),
+                    .size(9.dp)
+                    .graphicsLayer {
+                        alpha = 0.92f * visibility
+                        scaleX = 0.55f + 0.45f * visibility
+                        scaleY = 0.55f + 0.45f * visibility
+                    }
+                    .background(Color(0xFFEAF3FF), CircleShape),
             )
         }
     }
