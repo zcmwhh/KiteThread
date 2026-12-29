@@ -84,4 +84,11 @@ class DeskIntroProgressTest {
         assertEquals(0f, introDotVisibility(0.1f, INTRO_DOT_COUNT), 0f)
         assertEquals(0f, introDotVisibility(0.1f, 0, count = 0), 0f)
     }
+
+    @Test
+    fun introHandoffUsesAGentleFadeAndScroll() {
+        assertTrue(INTRO_ENTRANCE_MS in 180..320)
+        assertTrue(INTRO_FADE_OUT_MS in 400..600)
+        assertTrue(INTRO_EXIT_SCALE in 0.7f..0.9f)
+    }
 }

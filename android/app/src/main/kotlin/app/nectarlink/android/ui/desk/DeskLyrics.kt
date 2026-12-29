@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +70,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -373,6 +375,13 @@ internal fun lyricIntroProgress(
 
 /** How many small dots stand for the intro; each one disappears over its share of the intro. */
 internal const val INTRO_DOT_COUNT = 6
+/** Shared by the lyric lines and the intro dots so a dot is exactly one character tall. */
+internal val LYRIC_FONT_SIZE = 19.sp
+/** The intro row keeps this height after the dots leave, so centering never jumps. */
+private val INTRO_ROW_HEIGHT = 56.dp
+internal const val INTRO_ENTRANCE_MS = 260
+internal const val INTRO_FADE_OUT_MS = 520
+internal const val INTRO_EXIT_SCALE = 0.78f
 
 /**
  * Visibility of dot [index] at [fraction] through the intro (0..1). The dots
@@ -517,12 +526,45 @@ private fun DeskLyricLines(
         ) {
             item(key = "desk-lyrics-top") { Spacer(Modifier.height(halfViewport)) }
             item(key = "desk-lyrics-intro") {
-                intro?.let {
-                    LyricIntroIndicator(
-                        intro = it,
-                        reduced = reduced,
-                        modifier = Modifier.onSizeChanged { height -> heights[1] = height.height },
-                    )
+                // Keep the last dots on screen through their fade-out after the
+                // intro ends, and always reserve the same row height. Removing
+                // the item on the first lyric used to collapse the list and made
+                // the handoff jump; now the dots shrink/fade while the first
+                // lyric scrolls up and lights up over its usual 550ms emphasis.
+                var lastIntro by remember(lines) { mutableStateOf(intro) }
+                LaunchedEffect(intro) { if (intro != null) lastIntro = intro }
+                val fadeMs = if (reduced) 0 else INTRO_FADE_OUT_MS
+                val enterMs = if (reduced) 0 else INTRO_ENTRANCE_MS
+                val introAlpha by animateFloatAsState(
+                    targetValue = if (intro != null) 1f else 0f,
+                    animationSpec = tween(if (intro != null) enterMs else fadeMs, easing = FastOutSlowInEasing),
+                    label = "deskIntroHandoffAlpha",
+                )
+                val introScale by animateFloatAsState(
+                    targetValue = if (intro != null) 1f else INTRO_EXIT_SCALE,
+                    animationSpec = tween(if (intro != null) enterMs else fadeMs, easing = FastOutSlowInEasing),
+                    label = "deskIntroHandoffScale",
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(INTRO_ROW_HEIGHT)
+                        .onSizeChanged { height -> heights[1] = height.height },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    lastIntro?.let { shown ->
+                        key(lines) {
+                            LyricIntroIndicator(
+                                intro = shown,
+                                reduced = reduced,
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = introAlpha
+                                    scaleX = introScale
+                                    scaleY = introScale
+                                },
+                            )
+                        }
+                    }
                 }
             }
             itemsIndexed(lines, key = { index, _ -> "desk-lyric-$index" }) { index, line ->
@@ -546,6 +588,7 @@ private fun LyricIntroIndicator(
     reduced: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val dotSize = with(LocalDensity.current) { LYRIC_FONT_SIZE.toDp() }
     val fraction by animateFloatAsState(
         targetValue = intro.fraction,
         animationSpec = tween(if (reduced) 0 else 160, easing = LinearEasing),
@@ -560,7 +603,7 @@ private fun LyricIntroIndicator(
             val visibility = introDotVisibility(fraction, index)
             Box(
                 modifier = Modifier
-                    .size(9.dp)
+                    .size(dotSize)
                     .graphicsLayer {
                         alpha = 0.92f * visibility
                         scaleX = 0.55f + 0.45f * visibility
@@ -612,7 +655,7 @@ private fun LyricLineText(
             textAlign = TextAlign.Center,
             style = TextStyle(
                 fontFamily = look.fonts.sans,
-                fontSize = 19.sp,
+                fontSize = LYRIC_FONT_SIZE,
                 lineHeight = 31.sp,
                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                 color = color,
